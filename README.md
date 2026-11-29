@@ -123,6 +123,70 @@ This script will automatically copy your Mac's public SSH key into Termux's `aut
 
 _(Note: If you want to connect TO Termux from your Mac, run `sshd` in Termux to start the server on port 8022.)_
 
+`termux-ssh-config.sh` also accepts a custom host alias and key path:
+
+```bash
+./termux-ssh-config.sh 1plus
+IDENTITY_FILE=~/.ssh/id_ed25519 ./termux-ssh-config.sh
+```
+
+### Hardening SSH (key-only login)
+
+Once passwordless login from your Mac works, disable password logins:
+
+```bash
+./termux-harden.sh
+```
+
+It refuses to run if `~/.ssh/authorized_keys` is empty, backs up `sshd_config` to `sshd_config.bak`, and prints the undo command. Keep your current session open and test a new one before disconnecting.
+
+## Running Termux as a Server
+
+### Always-on setup
+
+```bash
+./termux-server-setup.sh
+```
+
+This installs `termux-services`, `termux-api`, `cronie`, `tmux` and `htop`, enables `sshd` and `crond` as services that restart if they crash, creates a Termux:Boot script at `~/.termux/boot/start-server.sh`, and takes a wakelock.
+
+Manual steps on the phone:
+1. Install **Termux:Boot** from F-Droid and open it once.
+2. Set battery usage to **Unrestricted** for Termux and Termux:Boot.
+
+If a service isn't found on the first run, restart Termux and run the script again.
+
+```bash
+sv status sshd        # check a service
+sv restart sshd       # restart it
+sv-disable crond      # stop it starting automatically
+tail -f $PREFIX/var/log/sv/<service>/current   # logs
+```
+
+### Remote access (tunnels)
+
+```bash
+./termux-tunnel.sh quick 8080        # temporary public trycloudflare.com URL, no account
+./termux-tunnel.sh install <TOKEN>   # permanent Cloudflare Tunnel as a service
+./termux-tunnel.sh remove            # remove the permanent tunnel
+./termux-tunnel.sh tailscale         # private access from anywhere (recommended for SSH)
+```
+
+- Use **Tailscale** for SSH so port 8022 is never public. Install the Android app and the Mac app, sign in to both, and use the phone's `100.x.x.x` IP.
+- Use **Cloudflare Tunnel** for web apps. Get a token from Cloudflare dashboard > Zero Trust > Networks > Tunnels > Create tunnel, then add a Public Hostname such as `app.yourdomain.com` → `http://localhost:8080`. `install` needs `termux-server-setup.sh` to have run first.
+- Anyone with a `quick` URL can reach that port while it's running.
+
+### Status dashboard
+
+```bash
+./termux-status.sh
+watch -n 5 ./termux-status.sh   # live refresh (may need: pkg install procps)
+```
+
+Shows device and uptime, Wi-Fi and Tailscale IPs, battery level and temperature (red at 40°C+), RAM and disk, service states, listening ports, and wakelock.
+
+_Termux can't bind ports below 1024 and has no root or Docker. Use ports like 8080, and a tunnel if you need a public URL._
+
 ### VS Code / Antigravity Remote SSH Native Fix
 
 Out of the box, VS Code / Antigravity Remote SSH will **fail** to connect to Termux with an `"unexpected e_type: 2"` error. This is because the editor tries to download a standard Linux (glibc) version of Node.js to run its backend server, which Android natively rejects.
