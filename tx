@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# tx: one command for everything in termux-config.  Run `tx help`.
+
+# Resolve the real repo path even when called through the ~/bin symlink
+SELF="${BASH_SOURCE[0]}"
+while [ -L "$SELF" ]; do
+    dir="$(cd "$(dirname "$SELF")" && pwd)"; SELF="$(readlink "$SELF")"
+    [[ "$SELF" != /* ]] && SELF="$dir/$SELF"
+done
+ROOT="$(cd "$(dirname "$SELF")" && pwd)"
+S="$ROOT/scripts"
+
+usage() {
+    cat <<'EOF'
+Usage: tx <command> [args]
+
+Setup (phone)
+  setup all                  dotfiles + storage + server (first-time setup)
+  setup dotfiles             link zsh/ssh configs, create user config, add `tx` to PATH
+  setup storage              grant storage access, create ~/storage links
+
+SSH
+  ssh info [alias]           (phone) start sshd, print the Mac's connect command/config
+  ssh trust <user@ip|alias>  (Mac)   copy your key to the phone for passwordless login
+  ssh keygen [ed25519|rsa]   create a key if missing and print the public key
+  ssh harden [--undo]        (phone) key-only login
+
+Server (phone)
+  server setup               auto-restarting services, start on boot, wake lock
+  server status              health dashboard
+  server serve [dir] [port]  share a folder over HTTP on a free port
+
+Tunnels (phone)
+  tunnel quick [port]               temporary public URL
+  tunnel install <TOKEN> [name]     permanent Cloudflare Tunnel
+  tunnel remove [name] | list | tailscale
+
+Packages (phone)
+  pkg backup [file]          save installed packages (timestamped)
+  pkg restore [file]         reinstall from the latest backup
+
+Editor (phone)
+  editor patch               fix VS Code / Antigravity Remote SSH
+
+Other
+  doctor                     check that everything required is in place
+  config                     show settings in effect and where they come from
+  update                     pull the latest version of this repo
+EOF
+}
+
+run() { local f="$S/$1"; shift; exec bash "$f" "$@"; }
+
+cmd="${1:-help}"; sub="${2:-}"
+[ $# -gt 0 ] && shift
+[ $# -gt 0 ] && shift
+
+case "$cmd:$sub" in
+    setup:all)
+        bash "$S/setup/dotfiles.sh" && bash "$S/setup/storage.sh" && bash "$S/server/setup.sh" ;;
+    setup:dotfiles) run setup/dotfiles.sh "$@" ;;
+    setup:storage)  run setup/storage.sh "$@" ;;
+
+    ssh:info)   run ssh/info.sh "$@" ;;
+    ssh:trust)  run ssh/trust.sh "$@" ;;
+    ssh:keygen) run ssh/keygen.sh "$@" ;;
+    ssh:harden) run ssh/harden.sh "$@" ;;
+
+    server:setup)  run server/setup.sh "$@" ;;
+    server:status) run server/status.sh "$@" ;;
+    server:serve)  run server/serve.sh "$@" ;;
+
+    tunnel:*) run server/tunnel.sh "$sub" "$@" ;;
+
+    pkg:backup)  run packages/backup.sh "$@" ;;
+    pkg:restore) run packages/restore.sh "$@" ;;
+
+    editor:patch) run editor/antigravity-patch.sh "$@" ;;
+
+    doctor:*) run doctor.sh ;;
+
+    config:*)
+        # shellcheck disable=SC1091
+        . "$ROOT/lib/common.sh"
+        echo "User config: $TX_USER_CONFIG $( [ -f "$TX_USER_CONFIG" ] && echo '(found)' || echo '(none; using defaults)')"
+        echo
+        for v in $_TX_VARS; do printf '  %-18s %s\n' "$v" "${!v}"; done
+        echo
+        echo "Override per command, e.g.: SSH_PORT=2222 tx ssh info" ;;
+
+    update:*)
+        git -C "$ROOT" pull --ff-only ;;
+
+    help:*|-h:*|--help:*) usage ;;
+    *) echo "Unknown command: tx $cmd $sub"; echo; usage; exit 1 ;;
+esac

@@ -1,208 +1,139 @@
 # Termux Configuration
 
-This repository contains terminal configuration files, including ZSH, Powerlevel10k, and SSH settings specifically tailored for **Termux on Android**.
+Dotfiles and scripts that turn **Termux on Android** into a small always-on server you can SSH into from your Mac. Everything runs through one command, `tx`.
 
-## Prerequisites
+## Layout
 
-Before running the installation, ensure you have the required packages installed in Termux:
-
-```bash
-pkg update && pkg upgrade
-pkg install zsh git curl openssh termux-api
+```
+termux-config/
+├── tx                      # the one command: tx <group> <action>
+├── config/defaults.conf    # every default value, documented
+├── lib/common.sh           # shared helpers: config, locks, free ports, IPs, services
+├── dotfiles/
+│   ├── zsh/                # .zshrc, .p10k.zsh (linked into ~)
+│   └── ssh/config          # shared SSH options (installed to ~/.ssh/config.d/)
+└── scripts/
+    ├── doctor.sh           # tx doctor
+    ├── setup/              # dotfiles, storage
+    ├── ssh/                # info, trust, keygen, harden
+    ├── server/             # setup, status, serve, tunnel
+    ├── packages/           # backup, restore
+    └── editor/             # VS Code / Antigravity patch
 ```
 
-## Setup Instructions
+Your own files live outside the repo, so `git pull` never conflicts with them:
 
-Simply run the installation script from this directory to symlink these dotfiles into your Termux home directory (`~`).
+| What | Where |
+|---|---|
+| Your settings | `~/.config/termux-config/config` |
+| Backups (package lists, sshd_config) | `~/.local/share/termux-config/backups/` |
+| Locks for running tasks | `$TMPDIR/termux-config/` |
 
+## Required before you start
+
+On the **phone**:
+1. **Termux from F-Droid** (or GitHub). The Play Store build is outdated, and add-ons must come from the same source as Termux.
+2. **Termux:API** app and **Termux:Boot** app, from the same source. Open Termux:Boot once.
+3. **Battery: Unrestricted** for Termux and Termux:Boot (Android Settings > Apps).
+4. `pkg install git openssh`, then `passwd` to set a password (needed once, to copy your Mac's key).
+
+On the **Mac**: nothing beyond the built-in `ssh` / `ssh-copy-id`.
+
+Optional: Tailscale (phone + Mac) for SSH from anywhere, and a Cloudflare account for a permanent public URL.
+
+Run `tx doctor` anytime. It checks all of the above and tells you how to fix anything missing.
+
+## First-time setup
+
+**On the phone:**
 ```bash
-./termux-install.sh
+pkg install git openssh
+git clone https://github.com/rohitprasad-code/termux-config.git ~/termux-config
+~/termux-config/tx setup all     # dotfiles, storage access, always-on services
+passwd                            # set a password, used once in the next step
+tx ssh info                       # prints the connect command and the Mac's ~/.ssh/config block
 ```
 
-### Zsh & Powerlevel10k
+**On the Mac** (clone the repo there too):
+```bash
+./tx ssh trust u0_a123@192.168.1.50    # values from `tx ssh info`; asks the phone password once
+```
 
-The installation assumes you have [Oh My Zsh](https://ohmyz.sh/) installed.
-If not, install it via:
+**Back on the phone:**
+```bash
+tx ssh harden     # key-only login from now on (undo: tx ssh harden --undo)
+tx doctor
+```
+
+## Commands
+
+| Command | What it does | Defaults |
+|---|---|---|
+| `tx setup all` | dotfiles + storage + server setup | |
+| `tx setup dotfiles` | link zsh configs, install SSH options, create your config, put `tx` on PATH | |
+| `tx setup storage` | grant storage access, create `~/storage` links | |
+| `tx ssh info [alias]` | start sshd, print connect command + config block (Wi-Fi and Tailscale) | alias `termux-<model>`, port 8022 |
+| `tx ssh trust <user@ip\|alias> [port]` | **Mac**: copy your key to the phone | port 8022; key `id_ed25519` → `id_rsa` → creates one |
+| `tx ssh keygen [type]` | create a key if missing, print + copy the public key | `ed25519` |
+| `tx ssh harden [--undo]` | key-only SSH login | |
+| `tx server setup` | auto-restarting services, start on boot, wake lock | services `sshd crond` |
+| `tx server status` | dashboard: IPs, battery, RAM/disk, services, ports, running tasks | |
+| `tx server serve [dir] [port]` | share a folder over HTTP | `~/storage/shared/Download`; first free port from 8080 |
+| `tx tunnel quick [port]` | temporary public `trycloudflare.com` URL | port 8080 |
+| `tx tunnel install <TOKEN> [name]` | permanent Cloudflare Tunnel as a service | name `main` |
+| `tx tunnel remove [name]` / `list` / `tailscale` | manage tunnels / Tailscale guide | |
+| `tx pkg backup [file]` | save installed packages, timestamped | `backups/packages-<time>.txt` |
+| `tx pkg restore [file]` | install only the missing packages | latest backup |
+| `tx editor patch` | fix VS Code / Antigravity Remote SSH | |
+| `tx doctor` | check required pieces | |
+| `tx config` | show settings in effect | |
+| `tx update` | `git pull` this repo | |
+
+Services: `sv status <name>`, `sv restart <name>`, logs in `$PREFIX/var/log/sv/<name>/current`.
+
+## Settings and defaults
+
+Every value has a default in [`config/defaults.conf`](config/defaults.conf). Override in two ways:
+
+```bash
+# Permanently: uncomment lines in ~/.config/termux-config/config
+SSH_PORT=2222
+
+# For one command:
+HTTP_PORT=3000 tx server serve
+```
+
+Precedence: **environment variable > your config file > defaults**. `tx config` shows what's in effect.
+
+## No collisions
+
+- **One run per task:** each script takes a lock, so running the same task twice (say, from two SSH sessions) stops the second with the PID of the first. Locks from crashed runs are detected and cleared.
+- **Free ports:** `serve` picks the first free port from `HTTP_PORT` upward, and names the port if you ask for a busy one.
+- **One sshd:** if runit manages sshd, scripts use `sv` instead of starting a second copy.
+- **Your files are never overwritten:** dotfiles are backed up with a timestamp before linking, SSH options go in `~/.ssh/config.d/` behind an `Include` line, and the editor patch merges `settings.json` instead of replacing it.
+- **Several tunnels:** each `tx tunnel install ... <name>` is its own service.
+- **Safe to re-run:** every setup step skips work that's already done.
+
+## VS Code / Antigravity Remote SSH
+
+Remote SSH fails on Termux with `unexpected e_type: 2`, because the editor downloads a glibc Node.js that Android can't run. The integrated terminal also breaks, because Termux shells aren't in `/bin`.
+
+1. Connect from the editor once and let it fail (it leaves its server files on the phone).
+2. On the phone: `tx editor patch`
+3. Reconnect. Repeat step 2 after each editor update.
+
+## Zsh & Powerlevel10k
+
+`tx setup dotfiles` links `.zshrc` and `.p10k.zsh`. It assumes [Oh My Zsh](https://ohmyz.sh/) and Powerlevel10k are installed:
 
 ```sh
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
-```
-
-To install the Powerlevel10k theme:
-
-```sh
 git clone --depth=1 https://github.com/romkatv/powerlevel10k.git ${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/themes/powerlevel10k
-```
-
-Change your default shell to Zsh (Termux-specific fix if `chsh` gives issues):
-
-```bash
 chsh -s zsh
 ```
 
-After installation, restarting your terminal should load the new configuration. You can reconfigure Powerlevel10k anytime by running `p10k configure`.
+Aliases: `wlock` / `wulock` take and release the wake lock.
 
-### Wakelock Management
+## Limits
 
-Wakelocks keep Termux running in the background, which is essential if you are running an SSH server or downloading large files.
-You can easily toggle this with the provided ZSH aliases:
-- Run `wlock` to acquire a wakelock.
-- Run `wulock` to release it.
-
-### Storage Integration
-
-To easily access your phone's storage (DCIM, Downloads, etc.) from within Termux, run:
-```bash
-./termux-storage-setup.sh
-```
-This will prompt Android for storage permissions and create symlinks in `~/storage`.
-
-### Package Backup & Restore
-
-Easily backup and restore your installed Termux packages, useful when switching devices.
-
-```bash
-# Backup list of installed packages to packages.txt
-./termux-backup-packages.sh
-
-# Restore packages from packages.txt
-./termux-restore-packages.sh
-```
-
-### SSH Setup
-
-The included `ssh/config` contains a template for connecting **from your phone** to another device (like your Mac or GitHub).
-You will need to generate an SSH key on your phone and copy the public key to the remote server.
-
-```bash
-# Generate a new SSH key
-ssh-keygen -t rsa -b 4096
-
-# Show your public key so you can copy it to your Mac's ~/.ssh/authorized_keys
-cat ~/.ssh/id_rsa.pub
-```
-
-### Connecting to Termux from outside
-
-If you need to SSH _into_ your phone from your Mac, Termux runs its SSH daemon on port 8022.
-To easily find your connection command, I have included helper scripts:
-
-**Option 1: Direct SSH Command**
-
-```bash
-# On your phone in Termux, run:
-./termux-ssh.sh
-
-# This will automatically start sshd and generate a string like:
-# ssh -p 8022 u0_a123@192.168.1.50
-```
-
-Simply copy and paste that generated command into your Mac to connect.
-
-**Option 2: SSH Config Block (Recommended)**
-
-```bash
-# On your phone in Termux, run:
-./termux-ssh-config.sh
-```
-
-This will generate the exact configuration block for your phone (e.g. `Host u0_a123`, `HostName 192.168.1.50`, `Port 8022`). You can copy and paste this block directly into your Mac's `~/.ssh/config` file. Once saved, you can connect from your Mac instantly by just typing `ssh u0_a123`.
-
-You must also run `passwd` on your phone first to create a password if you aren't using keys.
-
-**(New) Option 3: Automated Passwordless SSH (Mac to Termux)**
-
-To completely automate logging in without a password, use the included setup script from your Mac terminal:
-
-```bash
-# On your Mac, run:
-./termux-ssh-trusted.sh <termux_ip> <password>
-```
-
-This script will automatically copy your Mac's public SSH key into Termux's `authorized_keys` file, allowing seamless, passwordless logins moving forward.
-
-_(Note: If you want to connect TO Termux from your Mac, run `sshd` in Termux to start the server on port 8022.)_
-
-`termux-ssh-config.sh` also accepts a custom host alias and key path:
-
-```bash
-./termux-ssh-config.sh 1plus
-IDENTITY_FILE=~/.ssh/id_ed25519 ./termux-ssh-config.sh
-```
-
-### Hardening SSH (key-only login)
-
-Once passwordless login from your Mac works, disable password logins:
-
-```bash
-./termux-harden.sh
-```
-
-It refuses to run if `~/.ssh/authorized_keys` is empty, backs up `sshd_config` to `sshd_config.bak`, and prints the undo command. Keep your current session open and test a new one before disconnecting.
-
-## Running Termux as a Server
-
-### Always-on setup
-
-```bash
-./termux-server-setup.sh
-```
-
-This installs `termux-services`, `termux-api`, `cronie`, `tmux` and `htop`, enables `sshd` and `crond` as services that restart if they crash, creates a Termux:Boot script at `~/.termux/boot/start-server.sh`, and takes a wakelock.
-
-Manual steps on the phone:
-1. Install **Termux:Boot** from F-Droid and open it once.
-2. Set battery usage to **Unrestricted** for Termux and Termux:Boot.
-
-If a service isn't found on the first run, restart Termux and run the script again.
-
-```bash
-sv status sshd        # check a service
-sv restart sshd       # restart it
-sv-disable crond      # stop it starting automatically
-tail -f $PREFIX/var/log/sv/<service>/current   # logs
-```
-
-### Remote access (tunnels)
-
-```bash
-./termux-tunnel.sh quick 8080        # temporary public trycloudflare.com URL, no account
-./termux-tunnel.sh install <TOKEN>   # permanent Cloudflare Tunnel as a service
-./termux-tunnel.sh remove            # remove the permanent tunnel
-./termux-tunnel.sh tailscale         # private access from anywhere (recommended for SSH)
-```
-
-- Use **Tailscale** for SSH so port 8022 is never public. Install the Android app and the Mac app, sign in to both, and use the phone's `100.x.x.x` IP.
-- Use **Cloudflare Tunnel** for web apps. Get a token from Cloudflare dashboard > Zero Trust > Networks > Tunnels > Create tunnel, then add a Public Hostname such as `app.yourdomain.com` → `http://localhost:8080`. `install` needs `termux-server-setup.sh` to have run first.
-- Anyone with a `quick` URL can reach that port while it's running.
-
-### Status dashboard
-
-```bash
-./termux-status.sh
-watch -n 5 ./termux-status.sh   # live refresh (may need: pkg install procps)
-```
-
-Shows device and uptime, Wi-Fi and Tailscale IPs, battery level and temperature (red at 40°C+), RAM and disk, service states, listening ports, and wakelock.
-
-_Termux can't bind ports below 1024 and has no root or Docker. Use ports like 8080, and a tunnel if you need a public URL._
-
-### VS Code / Antigravity Remote SSH Native Fix
-
-Out of the box, VS Code / Antigravity Remote SSH will **fail** to connect to Termux with an `"unexpected e_type: 2"` error. This is because the editor tries to download a standard Linux (glibc) version of Node.js to run its backend server, which Android natively rejects.
-
-Additionally, once connected, the **integrated terminal won't work** because Termux uses non-standard shell paths (e.g., `/data/data/com.termux/files/usr/bin/zsh` instead of `/bin/zsh`).
-
-To fix **both issues**, we have provided an automated script:
-
-1. On your Mac, try to connect to Termux via your editor's "Remote SSH" connection AT LEAST ONCE. It will inevitably fail. **This is expected!** It needs to fail so that it leaves its downloaded server files on your phone.
-2. Go back to your phone (via terminal SSH or natively) and run the patch script:
-   ```bash
-   ./termux-antigravity-patch.sh
-   ```
-3. The script will:
-   - Find the broken server and swap in Termux's native `nodejs`
-   - **Configure the integrated terminal** to use your Termux shell (auto-detected)
-4. Try to connect from your Mac again. The editor will connect and the terminal will work!
-
-_(Note: Every time your editor gets an app update, it will download a new server, and you will need to repeat this process.)_
+Termux has no root and no Docker, and can't use ports below 1024. Use ports like 8080, and a tunnel if you need a public URL.

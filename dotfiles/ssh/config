@@ -1,0 +1,18 @@
+# Managed by termux-config. Installed to ~/.ssh/config.d/termux-config.conf
+# and pulled in with an `Include` line, so your own ~/.ssh/config is never overwritten.
+# Put your own Host entries in ~/.ssh/config, not here.
+
+Host *
+    # Keep connections alive when the phone sleeps or the network blips
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
+    # Reuse one connection for multiple sessions (new tabs open instantly)
+    ControlMaster auto
+    ControlPath ~/.ssh/sockets/%r@%h-%p
+    ControlPersist 10m
+
+# Example host entry (copy into ~/.ssh/config and edit):
+# Host mac
+#     HostName 192.168.1.10
+#     User yourname
+#     IdentityFile ~/.ssh/id_ed25519

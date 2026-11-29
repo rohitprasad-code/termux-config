@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# Shared helpers for termux-config scripts. Source this, don't run it.
+
+[ -n "${_TX_COMMON_LOADED:-}" ] && return 0
+_TX_COMMON_LOADED=1
+
+TX_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TX_USER_CONFIG="${TX_USER_CONFIG:-$HOME/.config/termux-config/config}"
+
+# ---------- output ----------
+if [ -t 1 ]; then
+    C_B=$'\e[1m'; C_G=$'\e[32m'; C_R=$'\e[31m'; C_Y=$'\e[33m'; C_N=$'\e[0m'
+else
+    C_B=""; C_G=""; C_R=""; C_Y=""; C_N=""
+fi
+info() { echo "${C_B}==>${C_N} $*"; }
+ok()   { echo "  ${C_G}✓${C_N} $*"; }
+warn() { echo "  ${C_Y}!${C_N} $*" >&2; }
+die()  { echo "${C_R}✗ $*${C_N}" >&2; exit 1; }
+
+# ---------- config: env > user config > defaults ----------
+_TX_VARS="SSH_PORT SSH_KEY_TYPE HOST_ALIAS IDENTITY_FILE HTTP_PORT PORT_SEARCH_RANGE
+SERVICES EXTRA_PACKAGES BATTERY_WARN_TEMP BACKUP_DIR STATE_DIR"
+
+load_config() {
+    local v
+    for v in $_TX_VARS; do
+        if [ -n "${!v+x}" ]; then eval "_tx_env_$v=\"\${$v}\""; fi
+    done
+    # shellcheck disable=SC1091
+    . "$TX_ROOT/config/defaults.conf"
+    # shellcheck disable=SC1090
+    [ -f "$TX_USER_CONFIG" ] && . "$TX_USER_CONFIG"
+    for v in $_TX_VARS; do
+        local saved="_tx_env_$v"
+        if [ -n "${!saved+x}" ]; then eval "$v=\"\${$saved}\""; fi
+    done
+    mkdir -p "$STATE_DIR" "$BACKUP_DIR" 2>/dev/null || true
+}
+load_config
+
+# ---------- platform ----------
+is_termux() { [ -n "${PREFIX:-}" ] && [ -d "/data/data/com.termux" ]; }
+require_termux() { is_termux || die "Run this on the phone, inside Termux."; }
+require_mac()    { [ "$(uname -s)" = "Darwin" ] || die "Run this on your Mac, not in Termux."; }
+has() { command -v "$1" >/dev/null 2>&1; }
+
+# Install Termux packages only if their command is missing.
+# Usage: need_pkg <command> [package]   (package defaults to command)
+need_pkg() {
+    has "$1" && return 0
+    require_termux
+    info "Installing ${2:-$1}..."
+    pkg install -y "${2:-$1}" >/dev/null || die "Failed to install ${2:-$1}"
+}
+
+# ---------- locking: one run of each task at a time ----------
+# Usage: acquire_lock <name>. Released automatically on exit.
+# Stale locks (from a crashed run) are detected by PID and cleared.
+acquire_lock() {
+    local name="$1" dir="$STATE_DIR/$1.lock"
+    if ! mkdir "$dir" 2>/dev/null; then
+        local pid; pid=$(cat "$dir/pid" 2>/dev/null)
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            die "'$name' is already running (PID $pid). Wait for it, or stop it first."
+        fi
+        warn "Clearing stale lock for '$name'"
+        rm -rf "$dir"; mkdir "$dir" || die "Could not create lock $dir"
+    fi
+    echo $$ > "$dir/pid"
+    # shellcheck disable=SC2064
+    trap "rm -rf '$dir'" EXIT INT TERM
+}
+
+# ---------- network ----------
+port_in_use() {
+    local p="$1"
+    # A successful connect means something is listening (works on Termux and macOS)
+    (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null && return 0
+    # Also catch listeners bound to other addresses only
+    has ss && ss -tln 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$p\$"
+}
+
+# Prints the first free port starting at $1 (default HTTP_PORT).
+free_port() {
+    local start="${1:-$HTTP_PORT}" p
+    for ((p = start; p < start + PORT_SEARCH_RANGE; p++)); do
+        port_in_use "$p" || { echo "$p"; return 0; }
+    done
+    die "No free port between $start and $((start + PORT_SEARCH_RANGE - 1))"
+}
+
+local_ip() {
+    local ip=""
+    if has ip; then
+        ip=$(ip -4 addr show wlan0 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 | head -n1)
+        [ -z "$ip" ] && ip=$(ip -4 addr 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 | grep -v '^127\.' | head -n1)
+    fi
+    if [ -z "$ip" ] && has ifconfig; then
+        ip=$(ifconfig 2>/dev/null | awk '/inet /{print $2}' | sed 's/addr://' | grep -v '^127\.' | head -n1)
+    fi
+    echo "$ip"
+}
+
+tailscale_ip() {
+    has ip && ip -4 addr 2>/dev/null | awk '/inet 100\./{print $2}' | cut -d/ -f1 | head -n1
+}
+
+# ---------- services ----------
+SVDIR="${SVDIR:-${PREFIX:-}/var/service}"
+export SVDIR
+
+services_available() { has sv && [ -d "$SVDIR" ]; }
+
+# Start sshd exactly once: via runit if it manages sshd, else directly.
+ensure_sshd() {
+    if services_available && [ -d "$SVDIR/sshd" ] && [ ! -f "$SVDIR/sshd/down" ]; then
+        sv up sshd >/dev/null 2>&1 || true
+    elif ! pgrep -x sshd >/dev/null; then
+        sshd || die "Could not start sshd"
+    fi
+}
+
+restart_sshd() {
+    if services_available && [ -d "$SVDIR/sshd" ] && [ ! -f "$SVDIR/sshd/down" ]; then
+        sv restart sshd >/dev/null
+    else
+        pkill -x sshd 2>/dev/null || true
+        sleep 1
+        sshd || die "Could not start sshd"
+    fi
+}
+
+# ---------- files ----------
+timestamp() { date +%Y%m%d-%H%M%S; }
+
+# Moves an existing file aside with a timestamp instead of overwriting old backups.
+backup_file() {
+    local f="$1"
+    [ -e "$f" ] || [ -L "$f" ] || return 0
+    local dest="$f.bak-$(timestamp)"
+    mv "$f" "$dest" && warn "Backed up $f -> $dest"
+}
+
+default_host_alias() {
+    if [ -n "$HOST_ALIAS" ]; then echo "$HOST_ALIAS"; return; fi
+    local model; model=$(getprop ro.product.model 2>/dev/null | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9-')
+    echo "termux-${model:-phone}"
+}
