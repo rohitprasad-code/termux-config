@@ -95,7 +95,15 @@ case "$cmd:$sub" in
         # finished ones are skipped. --pull-only skips the setup part.
         echo "==> Updating $ROOT"
         before=$(git -C "$ROOT" rev-parse HEAD)
-        git -C "$ROOT" pull --ff-only -q || { echo "✗ Pull failed (local changes?). Fix, then retry."; exit 1; }
+        if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
+            msg="tx-update: local changes $(date +%Y-%m-%d_%H:%M:%S)"
+            git -C "$ROOT" stash push -u -q -m "$msg"
+            echo "  ! Saved your local changes in git stash (\"$msg\"). Restore: git -C $ROOT stash pop"
+        fi
+        git -C "$ROOT" pull --ff-only -q 2>/dev/null || {
+            echo "✗ Your local commits differ from GitHub. Re-run the installer to fix it (it keeps them on a backup branch):"
+            echo "  curl -fsSL https://raw.githubusercontent.com/rohitprasad-code/termux-config/main/install.sh | bash"
+            exit 1; }
         after=$(git -C "$ROOT" rev-parse HEAD)
         if [ "$before" = "$after" ]; then echo "  ✓ Already up to date"
         else git -C "$ROOT" log --oneline "$before..$after" | sed 's/^/  + /'; fi

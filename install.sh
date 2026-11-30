@@ -38,10 +38,25 @@ main() {
 
     echo "==> Repository"
     if [ -d "$dir/.git" ]; then
-        if git -C "$dir" pull --ff-only -q origin "$branch"; then
+        # Save local edits instead of failing the update; they stay recoverable
+        if [ -n "$(git -C "$dir" status --porcelain)" ]; then
+            local msg="tx-install: local changes $(date +%Y-%m-%d_%H:%M:%S)"
+            git -C "$dir" stash push -u -q -m "$msg"
+            echo "  ! Saved your local changes in git stash (\"$msg\")"
+            echo "    See them:     git -C $dir stash show -p stash@{0}"
+            echo "    Restore them: git -C $dir stash pop"
+        fi
+        git -C "$dir" fetch -q origin "$branch"
+        git -C "$dir" checkout -q "$branch" 2>/dev/null || git -C "$dir" checkout -q -b "$branch" "origin/$branch"
+        if git -C "$dir" merge --ff-only -q "origin/$branch" 2>/dev/null; then
             echo "  ✓ Updated $dir"
         else
-            echo "  ! Couldn't fast-forward $dir (local changes?). Using it as is."
+            # Local commits diverged from GitHub: keep them on a backup branch, then match GitHub
+            local backup="tx-backup-$(date +%Y%m%d-%H%M%S)"
+            git -C "$dir" branch -q "$backup"
+            git -C "$dir" reset -q --hard "origin/$branch"
+            echo "  ! Your local commits didn't match GitHub. Kept them on branch '$backup'."
+            echo "  ✓ Updated $dir"
         fi
     elif [ -e "$dir" ]; then
         echo "✗ $dir exists but isn't a git checkout. Move it, or set TX_DIR."
@@ -49,6 +64,10 @@ main() {
     else
         git clone -q --branch "$branch" "$repo" "$dir"
         echo "  ✓ Cloned to $dir"
+    fi
+    if [ ! -f "$dir/tx" ]; then
+        echo "✗ $dir/tx is missing, so the update didn't apply. Check: git -C $dir status"
+        exit 1
     fi
     chmod +x "$dir/tx"
 
