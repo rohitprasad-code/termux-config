@@ -69,7 +69,8 @@ tx doctor
 
 | Command | What it does | Defaults |
 |---|---|---|
-| `tx setup all` | dotfiles + storage + server setup | |
+| `tx setup all` | zsh + dotfiles + storage + server setup | |
+| `tx setup zsh` | install zsh, Oh My Zsh, Powerlevel10k, plugins; fix gitstatus | |
 | `tx setup dotfiles` | link zsh configs, install SSH options, create your config, put `tx` on PATH | |
 | `tx setup storage` | grant storage access, create `~/storage` links | |
 | `tx ssh info [alias]` | start sshd, print connect command + config block (Wi-Fi and Tailscale) | alias `termux-<model>`, port 8022 |
@@ -124,13 +125,18 @@ Remote SSH fails on Termux with `unexpected e_type: 2`, because the editor downl
 
 ## Zsh & Powerlevel10k
 
-`tx setup dotfiles` links `.zshrc` and `.p10k.zsh`. It assumes [Oh My Zsh](https://ohmyz.sh/) and Powerlevel10k are installed:
+`tx setup zsh` (part of `tx setup all`) installs everything the shell needs, and skips what's already there:
 
-```sh
-sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
-git clone --depth=1 https://github.com/romkatv/powerlevel10k.git ${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/themes/powerlevel10k
-chsh -s zsh
-```
+- packages: `zsh git curl wget tree`
+- [Oh My Zsh](https://ohmyz.sh/) (unattended, keeps your `.zshrc`)
+- Powerlevel10k, in Oh My Zsh's custom themes
+- the `zsh-autosuggestions` and `zsh-syntax-highlighting` plugins
+- gitstatus, downloaded up front so you don't hit `gitstatus failed to initialize` later
+- zsh as the default shell
+
+`tx setup dotfiles` then links `.zshrc` and `.p10k.zsh`. Run `p10k configure` to change the prompt.
+
+**If gitstatus still fails** (usually a network or proxy problem): retry with `~/.oh-my-zsh/custom/themes/powerlevel10k/gitstatus/install -f`, or add `POWERLEVEL9K_DISABLE_GITSTATUS=true` to `~/.zshrc` to hide git info in the prompt. Don't load the theme a second time from `~/powerlevel10k`; it already loads through Oh My Zsh.
 
 Aliases: `wlock` / `wulock` take and release the wake lock.
 

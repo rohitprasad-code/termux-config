@@ -15,7 +15,8 @@ usage() {
 Usage: tx <command> [args]
 
 Setup (phone)
-  setup all                  dotfiles + storage + server (first-time setup)
+  setup all                  zsh + dotfiles + storage + server (first-time setup)
+  setup zsh                  install zsh, Oh My Zsh, Powerlevel10k, plugins; fix gitstatus
   setup dotfiles             link zsh/ssh configs, create user config, add `tx` to PATH
   setup storage              grant storage access, create ~/storage links
 
@@ -57,7 +58,8 @@ cmd="${1:-help}"; sub="${2:-}"
 
 case "$cmd:$sub" in
     setup:all)
-        bash "$S/setup/dotfiles.sh" && bash "$S/setup/storage.sh" && bash "$S/server/setup.sh" ;;
+        bash "$S/setup/zsh.sh" && bash "$S/setup/dotfiles.sh" && bash "$S/setup/storage.sh" && bash "$S/server/setup.sh" ;;
+    setup:zsh)      run setup/zsh.sh "$@" ;;
     setup:dotfiles) run setup/dotfiles.sh "$@" ;;
     setup:storage)  run setup/storage.sh "$@" ;;
 

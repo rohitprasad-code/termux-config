@@ -30,6 +30,13 @@ if grep -qE '^(ssh-|ecdsa-)' "$HOME/.ssh/authorized_keys" 2>/dev/null; then pass
 else fail "No key in authorized_keys" "'passwd' on the phone, then 'tx ssh trust' on the Mac"; fi
 [ -f "$HOME/.ssh/config.d/termux-config.conf" ] && pass "dotfiles installed" || fail "dotfiles not installed" "tx setup dotfiles"
 
+info "Shell"
+[ -d "$HOME/.oh-my-zsh" ] && pass "Oh My Zsh" || fail "Oh My Zsh missing" "tx setup zsh"
+[ -d "$HOME/.oh-my-zsh/custom/themes/powerlevel10k" ] && pass "Powerlevel10k" || fail "Powerlevel10k missing" "tx setup zsh"
+for p in zsh-autosuggestions zsh-syntax-highlighting; do
+    [ -d "$HOME/.oh-my-zsh/custom/plugins/$p" ] && pass "$p" || fail "$p missing" "tx setup zsh"
+done
+
 info "Always-on server"
 services_available && pass "termux-services" || fail "termux-services missing" "tx server setup"
 pgrep -f runsvdir >/dev/null && pass "service manager running" || fail "service manager not running" "restart Termux, or tx server setup"
