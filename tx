@@ -23,6 +23,7 @@ Setup (phone)
 SSH
   ssh info [alias]           (phone) start sshd, print the Mac's connect command/config
   ssh trust <user@ip|alias>  (Mac)   copy your key to the phone for passwordless login
+  ssh trust [key] | --list   (phone) trust another device's public key / list trusted keys
   ssh keygen [ed25519|rsa]   create a key if missing and print the public key
   ssh harden [--undo]        (phone) key-only login
 
