@@ -45,14 +45,19 @@ Run `tx doctor` anytime. It checks all of the above and tells you how to fix any
 
 ## First-time setup
 
-**On the phone:**
+**On the phone**, paste one line into Termux:
 ```bash
-pkg install git openssh
-git clone https://github.com/rohitprasad-code/termux-config.git ~/termux-config
-~/termux-config/tx setup all     # dotfiles, storage access, always-on services
-passwd                            # set a password, used once in the next step
-tx ssh info                       # prints the connect command and the Mac's ~/.ssh/config block
+curl -fsSL https://raw.githubusercontent.com/rohitprasad-code/termux-config/main/install.sh | bash
 ```
+
+It installs git and openssh, clones the repo to `~/termux-config` (or updates it if it's already there), and runs `tx setup all`: zsh, dotfiles, storage access and always-on services. Anything already set up is skipped, so it's safe to run again. Then restart Termux and run:
+
+```bash
+passwd          # set a password, used once in the next step
+tx ssh info     # prints the connect command and the Mac's ~/.ssh/config block
+```
+
+Installer options: `TX_DIR=~/somewhere` changes the folder, `TX_SKIP_SETUP=1` only clones.
 
 **On the Mac** (clone the repo there too):
 ```bash
@@ -88,7 +93,7 @@ tx doctor
 | `tx editor patch` | fix VS Code / Antigravity Remote SSH | |
 | `tx doctor` | check required pieces | |
 | `tx config` | show settings in effect | |
-| `tx update` | `git pull` this repo | |
+| `tx update [--pull-only]` | pull the latest repo, then install anything new (finished steps are skipped) | |
 
 Services: `sv status <name>`, `sv restart <name>`, logs in `$PREFIX/var/log/sv/<name>/current`.
 

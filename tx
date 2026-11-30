@@ -46,7 +46,7 @@ Editor (phone)
 Other
   doctor                     check that everything required is in place
   config                     show settings in effect and where they come from
-  update                     pull the latest version of this repo
+  update [--pull-only]       pull the latest repo, then install anything new (skips what's done)
 EOF
 }
 
@@ -91,7 +91,20 @@ case "$cmd:$sub" in
         echo "Override per command, e.g.: SSH_PORT=2222 tx ssh info" ;;
 
     update:*)
-        git -C "$ROOT" pull --ff-only ;;
+        # Pull the latest repo, then re-run setup: new steps get installed,
+        # finished ones are skipped. --pull-only skips the setup part.
+        echo "==> Updating $ROOT"
+        before=$(git -C "$ROOT" rev-parse HEAD)
+        git -C "$ROOT" pull --ff-only -q || { echo "✗ Pull failed (local changes?). Fix, then retry."; exit 1; }
+        after=$(git -C "$ROOT" rev-parse HEAD)
+        if [ "$before" = "$after" ]; then echo "  ✓ Already up to date"
+        else git -C "$ROOT" log --oneline "$before..$after" | sed 's/^/  + /'; fi
+        if [ "$sub" = "--pull-only" ]; then exit 0; fi
+        if [ -d "/data/data/com.termux" ]; then
+            exec bash "$ROOT/tx" setup all
+        else
+            echo "  (Mac: nothing else to set up)"
+        fi ;;
 
     help:*|-h:*|--help:*) usage ;;
     *) echo "Unknown command: tx $cmd $sub"; echo; usage; exit 1 ;;
