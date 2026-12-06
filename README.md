@@ -78,6 +78,7 @@ tx doctor
 | `tx setup zsh` | install zsh, Oh My Zsh, Powerlevel10k, plugins; fix gitstatus | |
 | `tx setup dotfiles` | link zsh configs, install SSH options, create your config, put `tx` on PATH | |
 | `tx setup storage` | grant storage access, create `~/storage` links | |
+| `tx connect [alias] [user]` | **Mac**: if the phone's IP changed, find it on the network and update `~/.ssh/config` | alias `phone` |
 | `tx ssh info [alias]` | start sshd, print connect command + config block (Wi-Fi and Tailscale) | alias `termux-<model>`, port 8022 |
 | `tx ssh trust <user@ip\|alias> [port]` | **Mac**: copy your key to the phone | port 8022; key `id_ed25519` → `id_rsa` → creates one |
 | `tx ssh keygen [type]` | create a key if missing, print + copy the public key | `ed25519` |

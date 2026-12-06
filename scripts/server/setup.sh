@@ -13,8 +13,12 @@ acquire_lock server-setup
 info "Installing packages"
 pkg update -y >/dev/null 2>&1 || warn "pkg update failed; continuing with cached lists"
 # shellcheck disable=SC2086
-pkg install -y termux-services termux-api openssh cronie procps iproute2 $EXTRA_PACKAGES >/dev/null \
-    || die "Package install failed"
+# Output (including apt's "no stable CLI interface" warning) is shown only if it fails
+PKG_LOG=$(mktemp)
+if ! pkg install -y termux-services termux-api openssh cronie procps iproute2 $EXTRA_PACKAGES >"$PKG_LOG" 2>&1; then
+    cat "$PKG_LOG"; rm -f "$PKG_LOG"; die "Package install failed"
+fi
+rm -f "$PKG_LOG"
 ok "Packages installed"
 
 info "Starting the service manager"

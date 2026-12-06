@@ -21,6 +21,9 @@ plugins=(
   kubectl
 )
 
+# Update Oh My Zsh quietly in the background instead of asking at every login
+zstyle ':omz:update' mode auto
+
 source $ZSH/oh-my-zsh.sh
 
 # User configuration
