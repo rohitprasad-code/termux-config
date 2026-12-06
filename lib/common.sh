@@ -138,8 +138,26 @@ timestamp() { date +%Y%m%d-%H%M%S; }
 backup_file() {
     local f="$1"
     [ -e "$f" ] || [ -L "$f" ] || return 0
-    local dest="$f.bak-$(timestamp)"
+    local dest; dest="$f.bak-$(timestamp)"
     mv "$f" "$dest" && warn "Backed up $f -> $dest"
+}
+
+# Prints an ssh config with HostName set to <ip> in <alias>'s Host block only.
+# The HostName line goes right under "Host ..."; any old HostName in that block is dropped.
+# Usage: ssh_config_set_hostname <file> <alias> <ip>  > newfile
+ssh_config_set_hostname() {
+    awk -v alias="$2" -v ip="$3" '
+        tolower($1) == "host" {
+            inblock = 0
+            for (i = 2; i <= NF; i++) if ($i == alias) inblock = 1
+            print
+            if (inblock) print "    HostName " ip
+            next
+        }
+        tolower($1) == "match" { inblock = 0 }
+        inblock && tolower($1) == "hostname" { next }
+        { print }
+    ' "$1"
 }
 
 default_host_alias() {

@@ -78,18 +78,7 @@ ok "Found the phone at $FOUND"
 BACKUP="$BACKUP_DIR/ssh_config.$(timestamp)"
 cp "$CONFIG" "$BACKUP"
 if has_alias; then
-    # Replace HostName inside this alias's block only (add one if the block has none)
-    awk -v alias="$ALIAS" -v ip="$FOUND" '
-        function flush() { if (inblock && !done) { print "    HostName " ip }; inblock=0 }
-        tolower($1)=="host" {
-            flush(); n=split($0, a, /[[:space:]]+/); inblock=0; done=0
-            for (i=2;i<=n;i++) if (a[i]==alias) inblock=1
-            print; next
-        }
-        inblock && tolower($1)=="hostname" { print "    HostName " ip; done=1; next }
-        { print }
-        END { flush() }
-    ' "$BACKUP" > "$CONFIG.tmp" && mv "$CONFIG.tmp" "$CONFIG"
+    ssh_config_set_hostname "$BACKUP" "$ALIAS" "$FOUND" > "$CONFIG.tmp" && mv "$CONFIG.tmp" "$CONFIG"
 else
     printf '\nHost %s\n    HostName %s\n    Port %s\n    User %s\n' "$ALIAS" "$FOUND" "$PORT" "$USER_NAME" >> "$CONFIG"
 fi

@@ -26,7 +26,7 @@ info "Installing SSH settings"
 mkdir -p "$HOME/.ssh/config.d" "$HOME/.ssh/sockets"
 chmod 700 "$HOME/.ssh" "$HOME/.ssh/sockets"
 install -m 600 "$TX_ROOT/dotfiles/ssh/config" "$HOME/.ssh/config.d/termux-config.conf"
-ok "~/.ssh/config.d/termux-config.conf"
+ok "Installed $HOME/.ssh/config.d/termux-config.conf"
 
 SSH_CONFIG="$HOME/.ssh/config"
 INCLUDE_LINE="Include config.d/*.conf"

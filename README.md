@@ -1,5 +1,7 @@
 # Termux Configuration
 
+[![CI](https://github.com/rohitprasad-code/termux-config/actions/workflows/ci.yml/badge.svg)](https://github.com/rohitprasad-code/termux-config/actions/workflows/ci.yml)
+
 Dotfiles and scripts that turn **Termux on Android** into a small always-on server you can SSH into from your Mac. Everything runs through one command, `tx`.
 
 ## Layout
@@ -145,6 +147,23 @@ Remote SSH fails on Termux with `unexpected e_type: 2`, because the editor downl
 **If gitstatus still fails** (usually a network or proxy problem): retry with `~/.oh-my-zsh/custom/themes/powerlevel10k/gitstatus/install -f`, or add `POWERLEVEL9K_DISABLE_GITSTATUS=true` to `~/.zshrc` to hide git info in the prompt. Don't load the theme a second time from `~/powerlevel10k`; it already loads through Oh My Zsh.
 
 Aliases: `wlock` / `wulock` take and release the wake lock.
+
+## Tests
+
+Every push and pull request runs [GitHub Actions](.github/workflows/ci.yml):
+
+- **shellcheck** on every script (warnings fail the build)
+- **bats tests** in [`tests/`](tests/) on Linux and macOS: settings precedence, locks, free ports, backups, `tx connect`'s config rewrite, the `tx` command, and `tx setup dotfiles` in a throwaway home folder
+
+Run them locally before pushing:
+
+```bash
+brew install shellcheck bats-core
+shellcheck -S warning -x tx install.sh lib/common.sh tests/helpers.bash scripts/*.sh scripts/*/*.sh
+bats tests/
+```
+
+Tests never touch your real home folder: each one gets its own temporary `HOME`. Inside tests, end `[[ ... ]]` checks with `|| false`, because macOS's bash 3.2 otherwise ignores a failed check in the middle of a test.
 
 ## Limits
 
