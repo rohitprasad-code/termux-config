@@ -40,6 +40,12 @@ Tunnels (phone)
 
 Packages (phone)
   pkg backup [file]          save installed packages (timestamped)
+
+Backups to the Mac (Mac)
+  backup now                 snapshot the phone's configs, keys and package list
+  backup list | status       show snapshots / schedule and last run
+  backup restore [snap]      copy a snapshot back to the phone (default: latest)
+  backup schedule [HH:MM]    run nightly (default 02:30) | backup unschedule
   pkg restore [file]         reinstall from the latest backup
 
 Editor (phone)
@@ -80,6 +86,8 @@ case "$cmd:$sub" in
     pkg:restore) run packages/restore.sh "$@" ;;
 
     editor:patch) run editor/antigravity-patch.sh "$@" ;;
+
+    backup:*) run backup/backup.sh ${sub:+"$sub"} "$@" ;;
 
     doctor:*) run doctor.sh ;;
 

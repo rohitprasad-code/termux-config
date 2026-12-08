@@ -20,7 +20,8 @@ die()  { echo "${C_R}✗ $*${C_N}" >&2; exit 1; }
 
 # ---------- config: env > user config > defaults ----------
 _TX_VARS="SSH_PORT SSH_KEY_TYPE HOST_ALIAS IDENTITY_FILE HTTP_PORT PORT_SEARCH_RANGE
-SERVICES EXTRA_PACKAGES BATTERY_WARN_TEMP BACKUP_DIR STATE_DIR"
+SERVICES EXTRA_PACKAGES BATTERY_WARN_TEMP BACKUP_DIR STATE_DIR
+BACKUP_HOST BACKUP_DEST BACKUP_KEEP BACKUP_TIME BACKUP_PATHS BACKUP_EXCLUDE"
 
 load_config() {
     local v
@@ -140,6 +141,24 @@ backup_file() {
     [ -e "$f" ] || [ -L "$f" ] || return 0
     local dest; dest="$f.bak-$(timestamp)"
     mv "$f" "$dest" && warn "Backed up $f -> $dest"
+}
+
+# Lists snapshot folders (named YYYY-MM-DD_HHMMSS) in <dir>, oldest first.
+list_snapshots() {
+    [ -d "$1" ] || return 0
+    find "$1" -mindepth 1 -maxdepth 1 -type d -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9]*' \
+        -exec basename {} \; | sort
+}
+
+# Deletes all but the newest <keep> snapshots in <dir>. Prints what it removed.
+prune_snapshots() {
+    local dir="$1" keep="$2" total s
+    [[ "$keep" =~ ^[0-9]+$ ]] && [ "$keep" -ge 1 ] || die "BACKUP_KEEP must be a number >= 1 (got '$keep')"
+    total=$(list_snapshots "$dir" | wc -l | tr -d ' ')
+    [ "$total" -le "$keep" ] && return 0
+    list_snapshots "$dir" | head -n $((total - keep)) | while read -r s; do
+        [ -n "$s" ] && rm -rf "${dir:?}/$s" && echo "$s"
+    done
 }
 
 # Prints an ssh config with HostName set to <ip> in <alias>'s Host block only.

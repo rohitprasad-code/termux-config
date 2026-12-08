@@ -123,6 +123,33 @@ Precedence: **environment variable > your config file > defaults**. `tx config` 
 - **Several tunnels:** each `tx tunnel install ... <name>` is its own service.
 - **Safe to re-run:** every setup step skips work that's already done.
 
+## Backups to the Mac
+
+The Mac pulls a snapshot from the phone over SSH (the phone needs no access to the Mac):
+
+```bash
+tx backup now              # take a snapshot now
+tx backup schedule         # every night at 02:30 (or: tx backup schedule 23:00)
+tx backup list             # see snapshots
+tx backup status           # schedule, latest snapshot, recent log
+tx backup unschedule       # stop the nightly run
+```
+
+- **What's saved** (`BACKUP_PATHS`): SSH keys and `authorized_keys`, sshd config and host keys, your tx settings and package lists, Termux settings and boot scripts, tunnel tokens, and shell history. Add your own folders in `~/.config/termux-config/config`, e.g. `BACKUP_PATHS="$BACKUP_PATHS home/projects"`. `.cache`, `node_modules`, `*.tmp` and sockets are skipped (`BACKUP_EXCLUDE`).
+- **Where:** `~/Backups/termux/<date_time>/`, with `latest` pointing to the newest. Unchanged files are hard-linked to the previous snapshot, so each night only costs what changed. The newest 14 are kept (`BACKUP_KEEP`).
+- **Before each snapshot** the phone's package list is refreshed. If the phone's IP changed, `tx connect` runs automatically. A failed run leaves no half-finished snapshot and shows a macOS notification.
+- **Nightly runs** use launchd. If the Mac is asleep at that time, the run happens when it wakes. Log: `~/Library/Logs/termux-config-backup.log`.
+- **Snapshots contain private keys and tokens.** They stay on your Mac; don't put `~/Backups/termux` in a shared or public folder.
+
+### Rebuilding a reset phone
+
+1. On the phone: run the one-line installer, then `passwd`.
+2. On the Mac: `tx ssh trust u0_xxx@<phone-ip>` (the new phone has a new user name; see `tx ssh info`), then update `Host phone` or run `tx connect phone u0_xxx`.
+3. On the Mac: `tx backup restore`. It shows what it will overwrite and asks first, copies the files back, and reinstalls your packages.
+4. On the phone: `tx setup all`, restart Termux, then `tx doctor`.
+
+Restore only overwrites the saved paths; other files on the phone are left alone. Pick an older snapshot with `tx backup restore 2026-12-01_023000`.
+
 ## VS Code / Antigravity Remote SSH
 
 Remote SSH fails on Termux with `unexpected e_type: 2`, because the editor downloads a glibc Node.js that Android can't run. The integrated terminal also breaks, because Termux shells aren't in `/bin`.
