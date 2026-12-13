@@ -39,6 +39,11 @@ Apps (phone): your own servers, auto-restarting, on boot, own port and logs
   app update <name>          git pull, rebuild, restart
   app rm <name> [--purge]
 
+From the Mac
+  push [dir] [name] [--port N] [--cmd "..."] [--watch]
+                             send a project to the phone and run it as an app (--watch: live reload)
+  dash [--once] [seconds]    live dashboard of the phone (q to quit)
+
 Watchdog (phone): repairs services, sshd, wake lock; warns on heat/storage
   watchdog start|stop|status|check|log
 
@@ -97,6 +102,8 @@ case "$cmd:$sub" in
     tunnel:*) run server/tunnel.sh "$sub" "$@" ;;
     app:*)      run server/app.sh ${sub:+"$sub"} "$@" ;;
     watchdog:*) run server/watchdog.sh ${sub:+"$sub"} "$@" ;;
+    push:*) run remote/push.sh ${sub:+"$sub"} "$@" ;;
+    dash:*) run remote/dash.sh ${sub:+"$sub"} "$@" ;;
     headless:*) run headless/headless.sh ${sub:+"$sub"} "$@" ;;
 
     pkg:backup)  run packages/backup.sh "$@" ;;

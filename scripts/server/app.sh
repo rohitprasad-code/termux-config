@@ -225,6 +225,7 @@ cmd="${1:-list}"; [ $# -gt 0 ] && shift
 case "$cmd" in
     deploy) cmd_deploy "$@" ;;
     list|ls) cmd_list ;;
+    dir) n="${1:-}"; [ -n "$n" ] || die "Usage: tx app dir <name>"; valid_name "$n"; app_dir "$n" ;;
     logs)
         existing "${1:-}"; f="$LOG_ROOT/$(svc_name "$1")/current"
         [ -f "$f" ] || die "No logs yet: $f"

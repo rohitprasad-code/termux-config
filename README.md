@@ -155,6 +155,18 @@ Start command order: `--cmd`, Procfile `web:`, `npm start`, Go binary, `app.py`/
 Apps get `$PORT` and `HOST=0.0.0.0`; a `.env` file in the app folder is loaded. Python deps go in a `.venv`.
 A redeploy keeps the app's port, so URLs don't change.
 
+**From the Mac** you don't need the code on GitHub or to SSH in:
+
+```bash
+cd ~/code/my-api && tx push            # copy to the phone (only changed files) and run it
+tx push . api --watch                  # every save is sent and the app restarts
+tx dash                                # live dashboard: battery, temp, memory, services, app URLs
+```
+
+`tx push` skips `PUSH_EXCLUDE` (.git, node_modules, .venv...); the phone installs its own
+dependencies. In `--watch` mode a change to package.json, requirements.txt, go files or the
+Procfile triggers a full rebuild; anything else just restarts the app.
+
 **3. Watchdog.** Started by `tx server setup` and on boot. Every 60s it restarts runsvdir if
 Android killed it, brings back any enabled service that stopped, restarts sshd if its port
 stops answering, re-takes the wake lock, and notifies you when the battery is hot or storage

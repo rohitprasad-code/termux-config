@@ -22,7 +22,7 @@ die()  { echo "${C_R}✗ $*${C_N}" >&2; exit 1; }
 _TX_VARS="SSH_PORT SSH_KEY_TYPE HOST_ALIAS IDENTITY_FILE HTTP_PORT PORT_SEARCH_RANGE
 SERVICES EXTRA_PACKAGES BATTERY_WARN_TEMP BACKUP_DIR STATE_DIR
 BACKUP_HOST BACKUP_DEST BACKUP_KEEP BACKUP_TIME BACKUP_PATHS BACKUP_EXCLUDE
-APPS_DIR APP_PORT_START WATCHDOG_INTERVAL ADB_TARGET HEADLESS_DISABLE_APPS"
+PHONE_HOST PUSH_EXCLUDE APPS_DIR APP_PORT_START WATCHDOG_INTERVAL ADB_TARGET HEADLESS_DISABLE_APPS"
 
 load_config() {
     local v
@@ -184,4 +184,17 @@ default_host_alias() {
     if [ -n "$HOST_ALIAS" ]; then echo "$HOST_ALIAS"; return; fi
     local model; model=$(getprop ro.product.model 2>/dev/null | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9-')
     echo "termux-${model:-phone}"
+}
+
+# ---------- talking to the phone from the Mac ----------
+PHONE_SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=8)
+phone_run() { ssh "${PHONE_SSH_OPTS[@]}" "$PHONE_HOST" "$@"; }
+
+# Checks the phone answers; if its IP changed, finds it again with tx connect.
+phone_reach() {
+    phone_run true 2>/dev/null && return 0
+    warn "Can't reach '$PHONE_HOST'. Looking for the phone on the network..."
+    "$TX_ROOT/scripts/ssh/connect.sh" "$PHONE_HOST" >/dev/null 2>&1 || true
+    phone_run true 2>/dev/null && { ok "Found it again"; return 0; }
+    die "Can't reach the phone ('$PHONE_HOST'). Is Termux open and on the same Wi-Fi? Try: tx connect"
 }

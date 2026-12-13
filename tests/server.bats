@@ -129,3 +129,17 @@ meta() { sed -n "s/^$2=//p" "$APPS_DIR/$1/.tx-app"; }
     run "$ROOT/tx" watchdog check
     [[ "$output" == *"All good"* ]] || false
 }
+
+@test "dash --local: shows services, apps with URLs, and watchdog state" {
+    mkdir -p "$SVDIR/sshd" "$SVDIR/crond"; touch "$SVDIR/sshd/.up" "$SVDIR/crond/down"
+    "$ROOT/tx" app deploy "$SRC" web --cmd 'sleep 1' >/dev/null
+    run "$ROOT/tx" dash --local --once
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"sshd"*"up"* ]] || false
+    [[ "$output" == *"crond"*"disabled"* ]] || false
+    [[ "$output" == *"web"*"http://"*":181"* ]] || false
+    [[ "$output" != *"tx-app-web"* ]] || false
+    [[ "$output" == *"Watchdog"*"off"* ]] || false
+    run "$ROOT/tx" dash --local --once abc
+    [ "$status" -ne 0 ]
+}
