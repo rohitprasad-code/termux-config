@@ -115,7 +115,9 @@ render() {
         found=1; name=$(basename "$d")
         port=$(sed -n 's/^PORT=//p' "$d.tx-app"); cmd=$(sed -n 's/^CMD=//p' "$d.tx-app")
         line=$(sv status "tx-app-$name" 2>/dev/null); st=${line%%:*}
-        if [ "$st" = run ]; then printf '  %s●%s %-16s %-26s %s\n' "$C_G" "$C_N" "$name" "http://${ip:-localhost}:$port" "${C_D}$cmd${C_N}"
+        local hs hcol; hs=$(app_health_status "$name"); hcol="$C_D"
+        case "$hs" in ok) hcol="$C_G" ;; failing*|restarted) hcol="$C_Y" ;; esac
+        if [ "$st" = run ]; then printf '  %s●%s %-16s %-26s %s%-12s%s %s\n' "$C_G" "$C_N" "$name" "http://${ip:-localhost}:$port" "$hcol" "$hs" "$C_N" "${C_D}$cmd${C_N}"
         else printf '  %s●%s %-16s %-26s %s\n' "$C_R" "$C_N" "$name" "${st:-stopped} :$port" "${C_D}tx app logs $name${C_N}"; fi
     done
     [ "$found" = 1 ] || echo "  ${C_D}none yet: tx push (Mac) or tx app deploy (phone)${C_N}"

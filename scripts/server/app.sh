@@ -3,12 +3,17 @@
 # port, auto-restarts if it crashes, starts on boot, and keeps its own logs.
 #
 # Usage:
-#   tx app deploy <git-url|folder> [name] [--port N] [--cmd "start command"]
+#   tx app deploy <git-url|folder> [name] [--port N] [--cmd "..."] [--health /path|off]
 #   tx app list
 #   tx app logs <name> [-f]
 #   tx app start|stop|restart <name>
 #   tx app update <name>          git pull, rebuild, restart
 #   tx app rm <name> [--purge]    remove the service (--purge also deletes the code)
+#   tx app health <name> [/path|port|off]   show or set the health check
+#
+# Health checks: the watchdog checks each running app every round. By default it
+# checks the port answers; with --health /path it expects an HTTP 2xx/3xx from
+# that path. After HEALTH_FAILS failures in a row the app is restarted.
 #
 # The start command is found automatically, in this order:
 #   --cmd, a Procfile "web:" line, package.json (npm start), go.mod (built binary),
@@ -144,11 +149,12 @@ print_urls() {
 }
 
 cmd_deploy() {
-    local src="" name="" port="" cmd=""
+    local src="" name="" port="" cmd="" health="-"
     while [ $# -gt 0 ]; do
         case "$1" in
             --port) port="${2:-}"; shift 2 ;;
             --cmd)  cmd="${2:-}"; shift 2 ;;
+            --health) health="${2:-}"; shift 2 ;;
             -*)     die "Unknown option: $1" ;;
             *)      if [ -z "$src" ]; then src="$1"; elif [ -z "$name" ]; then name="$1"; fi; shift ;;
         esac
@@ -193,7 +199,10 @@ cmd_deploy() {
         ensure_cmd "$dir" "$cmd"
     fi
 
-    printf 'SRC=%s\nPORT=%s\nCMD=%s\n' "$src" "$port" "$cmd" > "$dir/$META"
+    # "-" = not given: keep the earlier setting (default: check the port answers)
+    [ "$health" = "-" ] && health=$(meta_get "$name" HEALTH)
+    valid_health "$health"
+    printf 'SRC=%s\nPORT=%s\nCMD=%s\nHEALTH=%s\n' "$src" "$port" "$cmd" "$health" > "$dir/$META"
     write_service "$name" "$dir" "$port" "$cmd"
     sv restart "$(svc_name "$name")" >/dev/null 2>&1 || true
 
@@ -203,13 +212,19 @@ cmd_deploy() {
     print_urls "$port"
 }
 
+valid_health() {
+    case "$1" in ""|off|/*) return 0 ;; esac
+    die "Health check must be a URL path like /health, or 'off' (default: check the port answers)"
+}
+
 cmd_list() {
     local found=0 d name
-    printf '%-20s %-6s %-8s %s\n' NAME PORT STATE COMMAND
+    printf '%-20s %-6s %-8s %-14s %s\n' NAME PORT STATE HEALTH COMMAND
     for d in "$APPS_DIR"/*/; do
         [ -f "$d$META" ] || continue
         found=1; name=$(basename "$d")
-        printf '%-20s %-6s %-8s %s\n' "$name" "$(meta_get "$name" PORT)" "$(svc_state "$name" || true)" "$(meta_get "$name" CMD)"
+        printf '%-20s %-6s %-8s %-14s %s\n' "$name" "$(meta_get "$name" PORT)" "$(svc_state "$name" || true)" \
+            "$(app_health_status "$name")" "$(meta_get "$name" CMD)"
     done
     [ "$found" = 1 ] || echo "  No apps yet. Deploy one: tx app deploy <git-url|folder>"
 }
@@ -225,6 +240,19 @@ cmd="${1:-list}"; [ $# -gt 0 ] && shift
 case "$cmd" in
     deploy) cmd_deploy "$@" ;;
     list|ls) cmd_list ;;
+    health)
+        existing "${1:-}"
+        if [ -z "${2:-}" ]; then
+            h=$(meta_get "$1" HEALTH)
+            echo "Check:  ${h:-port answers}"; echo "Status: $(app_health_status "$1")"
+            if app_probe "$(meta_get "$1" PORT)" "$h"; then ok "Responding now"; else warn "Not responding now"; fi
+        else
+            [ "$2" = port ] && set -- "$1" ""
+            valid_health "$2"
+            f="$(app_dir "$1")/$META"
+            grep -v '^HEALTH=' "$f" > "$f.tmp"; echo "HEALTH=$2" >> "$f.tmp"; mv "$f.tmp" "$f"
+            ok "$1 health check: ${2:-port answers}"
+        fi ;;
     dir) n="${1:-}"; [ -n "$n" ] || die "Usage: tx app dir <name>"; valid_name "$n"; app_dir "$n" ;;
     logs)
         existing "${1:-}"; f="$LOG_ROOT/$(svc_name "$1")/current"
@@ -246,6 +274,6 @@ case "$cmd" in
         rm -rf "${SVDIR:?}/$svc"
         if [ "${2:-}" = "--purge" ]; then rm -rf "$(app_dir "$1")"; ok "Removed $1 and its code"
         else rm -f "$(app_dir "$1")/$META"; ok "Removed service $1 (code kept in $(app_dir "$1"))"; fi ;;
-    -h|--help|help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h|--help|help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "Unknown: tx app $cmd. See: tx app help" ;;
 esac

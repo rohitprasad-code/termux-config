@@ -143,3 +143,67 @@ meta() { sed -n "s/^$2=//p" "$APPS_DIR/$1/.tx-app"; }
     run "$ROOT/tx" dash --local --once abc
     [ "$status" -ne 0 ]
 }
+
+# --- app health checks ---
+start_http() {   # serve $1 on $2 in the background
+    (cd "$1" && exec python3 -m http.server "$2" --bind 127.0.0.1 >/dev/null 2>&1) &
+    HTTP_PID=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10; do with_lib "port_in_use $2" && return 0; sleep 0.3; done
+    return 1
+}
+teardown() { [ -n "${HTTP_PID:-}" ] && { kill "$HTTP_PID"; wait "$HTTP_PID"; } 2>/dev/null; true; }
+hstat() { cat "$STATE_DIR/health/$1" 2>/dev/null; }
+
+@test "health: a silent port fails 3 times, then the app is restarted; recovers to ok" {
+    command -v python3 >/dev/null || skip "python3 needed"
+    export HEALTH_GRACE=0 WATCHDOG_LOG="$BATS_TEST_TMPDIR/wd.log"
+    port=$(with_lib "free_port 18500")
+    "$ROOT/tx" app deploy "$SRC" web --cmd 'sleep 1' --port "$port" >/dev/null
+    "$ROOT/tx" watchdog check >/dev/null; [ "$(hstat web)" = "failing 1/3" ]
+    "$ROOT/tx" watchdog check >/dev/null; [ "$(hstat web)" = "failing 2/3" ]
+    : > "$BATS_TEST_TMPDIR/sv-calls"
+    run "$ROOT/tx" watchdog check
+    [[ "$output" == *"web failed its health check port $port 3 times; restarting"* ]] || false
+    grep -q "restart tx-app-web" "$BATS_TEST_TMPDIR/sv-calls"
+    [ "$(hstat web)" = restarted ]
+
+    start_http "$SRC" "$port"
+    "$ROOT/tx" watchdog check >/dev/null
+    [ "$(hstat web)" = ok ]
+    run "$ROOT/tx" app list
+    [[ "$output" == *"web"*"ok"* ]] || false
+}
+
+@test "health: HTTP path must return 2xx/3xx" {
+    command -v python3 >/dev/null || skip "python3 needed"
+    export HEALTH_GRACE=0
+    port=$(with_lib "free_port 18600")
+    echo ok > "$SRC/health"
+    "$ROOT/tx" app deploy "$SRC" api --cmd 'sleep 1' --port "$port" --health /health >/dev/null
+    start_http "$APPS_DIR/api" "$port"
+    "$ROOT/tx" watchdog check >/dev/null
+    [ "$(hstat api)" = ok ]
+    "$ROOT/tx" app health api /missing
+    "$ROOT/tx" watchdog check >/dev/null
+    [ "$(hstat api)" = "failing 1/3" ]
+    run "$ROOT/tx" app health api
+    [[ "$output" == *"/missing"* ]] || false
+    [[ "$output" == *"Not responding"* ]] || false
+}
+
+@test "health: skipped during the start-up grace period and when off" {
+    port=$(with_lib "free_port 18700")
+    "$ROOT/tx" app deploy "$SRC" web --cmd 'sleep 1' --port "$port" >/dev/null
+    HEALTH_GRACE=60 "$ROOT/tx" watchdog check >/dev/null
+    [ -z "$(hstat web)" ]
+    "$ROOT/tx" app health web off
+    HEALTH_GRACE=0 "$ROOT/tx" watchdog check >/dev/null
+    [ -z "$(hstat web)" ]
+    run "$ROOT/tx" app list
+    [[ "$output" == *"web"*"off"* ]] || false
+    # redeploy keeps the setting
+    "$ROOT/tx" app deploy "$SRC" web >/dev/null
+    grep -q '^HEALTH=off$' "$APPS_DIR/web/.tx-app"
+    run "$ROOT/tx" app deploy "$SRC" web --health nope
+    [ "$status" -ne 0 ]
+}

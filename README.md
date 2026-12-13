@@ -155,6 +155,17 @@ Start command order: `--cmd`, Procfile `web:`, `npm start`, Go binary, `app.py`/
 Apps get `$PORT` and `HOST=0.0.0.0`; a `.env` file in the app folder is loaded. Python deps go in a `.venv`.
 A redeploy keeps the app's port, so URLs don't change.
 
+**Health checks.** The watchdog checks every running app each round. By default it checks
+that the app's port answers; give it a path to require an HTTP 2xx/3xx instead. After
+`HEALTH_FAILS` (3) failures in a row the app is restarted and you get a notification. New
+starts get `HEALTH_GRACE` (30s) to boot. Status shows in `tx app list` and `tx dash`.
+
+```bash
+tx app deploy ~/code/api --health /health   # or later: tx app health api /health
+tx app health api                           # show the check and probe now
+tx app health api off                       # (or "port" to go back to the default)
+```
+
 **From the Mac** you don't need the code on GitHub or to SSH in:
 
 ```bash

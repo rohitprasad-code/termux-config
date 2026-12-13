@@ -2,6 +2,7 @@
 # Keeps the phone's server alive. Every WATCHDOG_INTERVAL seconds it:
 #   - restarts the service manager (runsvdir) if Android killed it
 #   - brings back any enabled service that isn't running (sshd, tunnels, tx apps...)
+#   - health-checks each app (port, or HTTP path) and restarts ones that stop responding
 #   - restarts sshd if its port stops answering
 #   - re-takes the wake lock
 #   - sends a phone notification when the battery is hot or storage is nearly full
@@ -60,6 +61,8 @@ check() {
         done
     fi
 
+    check_apps
+
     # sshd can be "running" yet not listening (e.g. after a network change)
     if pgrep -x sshd >/dev/null 2>&1 && ! port_in_use "$SSH_PORT"; then
         log "sshd not answering on port $SSH_PORT; restarting it"
@@ -87,6 +90,41 @@ check() {
     [ "$fixed" = 1 ] && notify repaired "Watchdog restarted something. See: tx watchdog log"
     trim_log
     return 0
+}
+
+# Apps can be "running" yet hung or not listening. Probe each one; restart it
+# after HEALTH_FAILS failures in a row. Apps that just started get HEALTH_GRACE.
+check_apps() {
+    services_available || return 0
+    local m name port path line st secs hf fails
+    mkdir -p "$STATE_DIR/health"
+    for m in "$APPS_DIR"/*/.tx-app; do
+        [ -f "$m" ] || continue
+        name=$(basename "$(dirname "$m")")
+        port=$(sed -n 's/^PORT=//p' "$m"); path=$(sed -n 's/^HEALTH=//p' "$m")
+        hf=$(health_file "$name")
+        [ "$path" = off ] && { rm -f "$hf"; continue; }
+        line=$(sv status "tx-app-$name" 2>/dev/null); st=${line%%:*}
+        [ "$st" = run ] || continue                   # stopped apps are handled above
+        secs=$(echo "$line" | sed -n 's/.*) \([0-9]*\)s.*/\1/p')
+        [ "${secs:-0}" -lt "$HEALTH_GRACE" ] && continue
+
+        if app_probe "$port" "$path"; then
+            echo ok > "$hf"; continue
+        fi
+        fails=$(sed -n 's/^failing \([0-9]*\).*/\1/p' "$hf" 2>/dev/null)
+        fails=$(( ${fails:-0} + 1 ))
+        if [ "$fails" -ge "$HEALTH_FAILS" ]; then
+            log "$name failed its health check ${path:-port $port} $fails times; restarting it"
+            sv restart "tx-app-$name" >/dev/null 2>&1 || true
+            echo restarted > "$hf"
+            notify "app-$name" "$name stopped responding and was restarted."
+            fixed=1
+        else
+            log "$name health check failed (${path:-port $port}) $fails/$HEALTH_FAILS"
+            echo "failing $fails/$HEALTH_FAILS" > "$hf"
+        fi
+    done
 }
 
 running_pid() {

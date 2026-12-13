@@ -22,7 +22,7 @@ die()  { echo "${C_R}✗ $*${C_N}" >&2; exit 1; }
 _TX_VARS="SSH_PORT SSH_KEY_TYPE HOST_ALIAS IDENTITY_FILE HTTP_PORT PORT_SEARCH_RANGE
 SERVICES EXTRA_PACKAGES BATTERY_WARN_TEMP BACKUP_DIR STATE_DIR
 BACKUP_HOST BACKUP_DEST BACKUP_KEEP BACKUP_TIME BACKUP_PATHS BACKUP_EXCLUDE
-PHONE_HOST PUSH_EXCLUDE APPS_DIR APP_PORT_START WATCHDOG_INTERVAL ADB_TARGET HEADLESS_DISABLE_APPS"
+PHONE_HOST PUSH_EXCLUDE APPS_DIR APP_PORT_START WATCHDOG_INTERVAL HEALTH_FAILS HEALTH_GRACE ADB_TARGET HEADLESS_DISABLE_APPS"
 
 load_config() {
     local v
@@ -197,4 +197,30 @@ phone_reach() {
     "$TX_ROOT/scripts/ssh/connect.sh" "$PHONE_HOST" >/dev/null 2>&1 || true
     phone_run true 2>/dev/null && { ok "Found it again"; return 0; }
     die "Can't reach the phone ('$PHONE_HOST'). Is Termux open and on the same Wi-Fi? Try: tx connect"
+}
+
+# ---------- app health checks (tx app, watchdog, dash) ----------
+# True if the app answers: HTTP 2xx/3xx from <path>, or just an open port when
+# path is empty. "off" always passes.
+app_probe() {
+    local port="$1" path="${2:-}" code
+    [ "$path" = off ] && return 0
+    [ -n "$port" ] || return 1
+    if [ -z "$path" ]; then port_in_use "$port"; return; fi
+    if has curl; then
+        code=$(curl -s -o /dev/null -m "${HEALTH_TIMEOUT:-5}" -w '%{http_code}' "http://127.0.0.1:$port$path" 2>/dev/null)
+    else
+        code=$( { exec 3<>"/dev/tcp/127.0.0.1/$port" && printf 'GET %s HTTP/1.0\r\nHost: localhost\r\n\r\n' "$path" >&3 \
+                  && head -1 <&3 | cut -d' ' -f2; } 2>/dev/null)
+    fi
+    [[ "$code" =~ ^[23][0-9][0-9]$ ]]
+}
+
+health_file() { echo "$STATE_DIR/health/$1"; }
+
+# Last result the watchdog recorded: "ok", "failing 2/3", "restarted", "off" or "-"
+app_health_status() {
+    local h; h=$(sed -n 's/^HEALTH=//p' "$APPS_DIR/$1/.tx-app" 2>/dev/null)
+    [ "$h" = off ] && { echo off; return; }
+    cat "$(health_file "$1")" 2>/dev/null || echo "-"
 }
