@@ -123,6 +123,43 @@ Precedence: **environment variable > your config file > defaults**. `tx config` 
 - **Several tunnels:** each `tx tunnel install ... <name>` is its own service.
 - **Safe to re-run:** every setup step skips work that's already done.
 
+## Running real servers on the phone
+
+**1. Make Android leave Termux alone (once, from the Mac).** Android 12+ kills
+Termux's background processes; `tx headless` turns that off over Wireless
+debugging, with no root. On the phone: Settings > Developer options > Wireless debugging.
+
+```bash
+tx headless pair 192.168.1.11:37123 123456   # first time: ip:port and code from "Pair device with pairing code"
+tx headless                                   # apply
+tx headless status                            # check; `tx headless undo` reverts everything
+```
+
+It disables the phantom process killer, exempts Termux, Termux:Boot and Termux:API from
+battery optimisation, keeps the phone awake while charging and turns off animations.
+List apps to disable in `HEADLESS_DISABLE_APPS`. Original values are saved on the Mac for `undo`.
+
+**2. Deploy your apps (on the phone).** Each app becomes a runit service: free port,
+restarts on crash, starts on boot, own logs.
+
+```bash
+tx app deploy https://github.com/you/my-api        # Node, Python or Go: detected and built
+tx app deploy ~/code/site web --cmd 'python -m http.server $PORT'
+tx app list
+tx app logs my-api -f
+tx app update my-api                                # git pull, rebuild, restart
+tx tunnel quick 8100                                # public URL
+```
+
+Start command order: `--cmd`, Procfile `web:`, `npm start`, Go binary, `app.py`/`main.py`/`server.py`/`manage.py`.
+Apps get `$PORT` and `HOST=0.0.0.0`; a `.env` file in the app folder is loaded. Python deps go in a `.venv`.
+A redeploy keeps the app's port, so URLs don't change.
+
+**3. Watchdog.** Started by `tx server setup` and on boot. Every 60s it restarts runsvdir if
+Android killed it, brings back any enabled service that stopped, restarts sshd if its port
+stops answering, re-takes the wake lock, and notifies you when the battery is hot or storage
+is above 95%. `tx watchdog status`, `tx watchdog log`.
+
 ## Backups to the Mac
 
 The Mac pulls a snapshot from the phone over SSH (the phone needs no access to the Mac):

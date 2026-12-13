@@ -55,9 +55,13 @@ cat > "$BOOT_SCRIPT" <<'EOF'
 # Managed by termux-config (tx server setup)
 termux-wake-lock
 . "$PREFIX/etc/profile.d/start-services.sh"
+bash "$PREFIX/bin/tx" watchdog start >/dev/null 2>&1 || true
 EOF
 chmod +x "$BOOT_SCRIPT"
 ok "$BOOT_SCRIPT"
+
+info "Watchdog"
+bash "$TX_ROOT/scripts/server/watchdog.sh" start
 
 info "Wake lock"
 if termux-wake-lock 2>/dev/null; then ok "Held"; else warn "Needs the Termux:API app"; fi
@@ -67,6 +71,8 @@ cat <<EOF
 ${C_B}Do these once on the phone (required):${C_N}
   1. Install Termux:Boot (F-Droid) and open it once.
   2. Settings > Apps > Termux and Termux:Boot > Battery > Unrestricted.
+  3. Android 12+: from your Mac run 'tx headless' so Android stops killing
+     background processes (the phantom process killer).
 
 Check everything: tx server status
 EOF

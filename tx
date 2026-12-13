@@ -33,6 +33,20 @@ Server (phone)
   server status              health dashboard
   server serve [dir] [port]  share a folder over HTTP on a free port
 
+Apps (phone): your own servers, auto-restarting, on boot, own port and logs
+  app deploy <git-url|dir> [name] [--port N] [--cmd "..."]
+  app list | logs <name> [-f] | start|stop|restart <name>
+  app update <name>          git pull, rebuild, restart
+  app rm <name> [--purge]
+
+Watchdog (phone): repairs services, sshd, wake lock; warns on heat/storage
+  watchdog start|stop|status|check|log
+
+Headless (Mac, over Wireless debugging; no root, undoable)
+  headless [apply]           stop Android killing Termux, stay awake on charge, no animations
+  headless status | undo     show / revert those settings
+  headless pair <ip:port> [code]   first-time adb pairing
+
 Tunnels (phone)
   tunnel quick [port]               temporary public URL
   tunnel install <TOKEN> [name]     permanent Cloudflare Tunnel
@@ -81,6 +95,9 @@ case "$cmd:$sub" in
     server:serve)  run server/serve.sh "$@" ;;
 
     tunnel:*) run server/tunnel.sh "$sub" "$@" ;;
+    app:*)      run server/app.sh ${sub:+"$sub"} "$@" ;;
+    watchdog:*) run server/watchdog.sh ${sub:+"$sub"} "$@" ;;
+    headless:*) run headless/headless.sh ${sub:+"$sub"} "$@" ;;
 
     pkg:backup)  run packages/backup.sh "$@" ;;
     pkg:restore) run packages/restore.sh "$@" ;;
