@@ -49,7 +49,7 @@ api() { curl -s -o "$BATS_TEST_TMPDIR/body" -w '%{http_code}' "$@"; }
     grep -qx 'termux-torch on' "$CALLS"
     grep -qx 'termux-tts-speak build done' "$CALLS"
     "$ROOT/tx" sensors call photo camera=1 > "$BATS_TEST_TMPDIR/pic.jpg" || true
-    grep -aq JPEGDATA "$BATS_TEST_TMPDIR/pic.jpg" || {
+    LC_ALL=C grep -aq JPEGDATA "$BATS_TEST_TMPDIR/pic.jpg" || {
         echo "--- response:"; cat "$BATS_TEST_TMPDIR/pic.jpg"; echo "--- server log:"; cat "$BATS_TEST_TMPDIR/server.log"; false; }
 }
 
