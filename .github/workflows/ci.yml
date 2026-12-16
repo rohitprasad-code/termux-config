@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1" # weekly, Monday 06:00 UTC: full run including macOS
 
 permissions:
   contents: read
@@ -32,9 +34,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux stands in for Termux-like behaviour; macOS covers the Mac-side commands
-        # and its old bash 3.2.
-        os: [ubuntu-latest, macos-latest]
+        # Linux stands in for Termux-like behaviour and runs on every push.
+        # macOS covers the Mac-side commands and its old bash 3.2, but GitHub's macOS
+        # runners are often unavailable, so it only runs weekly or from "Run workflow".
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Install bats
