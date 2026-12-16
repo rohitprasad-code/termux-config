@@ -127,7 +127,7 @@ meta() { sed -n "s/^$2=//p" "$APPS_DIR/$1/.tx-app"; }
     grep -q crashed "$WATCHDOG_LOG"
 
     run "$ROOT/tx" watchdog check
-    [[ "$output" == *"All good"* ]] || false
+    [[ "$output" != *"starting it"* ]] || false   # nothing left to fix (other warnings depend on the machine)
 }
 
 @test "dash --local: shows services, apps with URLs, and watchdog state" {
@@ -206,4 +206,45 @@ hstat() { cat "$STATE_DIR/health/$1" 2>/dev/null; }
     grep -q '^HEALTH=off$' "$APPS_DIR/web/.tx-app"
     run "$ROOT/tx" app deploy "$SRC" web --health nope
     [ "$status" -ne 0 ]
+}
+
+# --- uptime history and status page ---
+@test "watchdog records uptime: running unchecked app up, stopped app down, disabled skipped" {
+    export HEALTH_GRACE=0 UPTIME_DIR="$BATS_TEST_TMPDIR/uptime"
+    "$ROOT/tx" app deploy "$SRC" a --cmd 'sleep 1' --health off >/dev/null
+    "$ROOT/tx" app deploy "$SRC" b --cmd 'sleep 1' --health off >/dev/null
+    "$ROOT/tx" app deploy "$SRC" c --cmd 'sleep 1' --health off >/dev/null
+    rm -f "$SVDIR/tx-app-b/.up"                                # crashed
+    touch "$SVDIR/tx-app-c/down"; rm -f "$SVDIR/tx-app-c/.up"  # stopped on purpose
+    # keep the watchdog from reviving b first: make sv up a no-op for this run
+    printf '#!/bin/sh\n[ "$1" = up ] && exit 0\nexec %s "$@"\n' "$BATS_TEST_TMPDIR/bin/sv.real" > "$BATS_TEST_TMPDIR/bin/sv.wrap"
+    mv "$BATS_TEST_TMPDIR/bin/sv" "$BATS_TEST_TMPDIR/bin/sv.real"; mv "$BATS_TEST_TMPDIR/bin/sv.wrap" "$BATS_TEST_TMPDIR/bin/sv"
+    chmod +x "$BATS_TEST_TMPDIR/bin/sv"
+    "$ROOT/tx" watchdog check >/dev/null
+    grep -q ' up$' "$UPTIME_DIR/a.log"
+    grep -q ' down$' "$UPTIME_DIR/b.log"
+    [ ! -f "$UPTIME_DIR/c.log" ]
+}
+
+@test "status page: builds from history, shows outage, leaks no ports" {
+    command -v python3 >/dev/null || skip "python3 needed"
+    export UPTIME_DIR="$BATS_TEST_TMPDIR/uptime" STATUS_NOW=1765000000 STATUS_TITLE="Rohit's apps"
+    mkdir -p "$UPTIME_DIR"
+    for i in 1 2 3 4; do echo "$((STATUS_NOW - i*60)) up" >> "$UPTIME_DIR/api.log"; done
+    printf '%s up\n%s down\n' $((STATUS_NOW-120)) $((STATUS_NOW-60)) > "$UPTIME_DIR/blog.log"
+    "$ROOT/tx" app deploy "$SRC" api --cmd 'sleep 1' --port 18901 >/dev/null
+    "$ROOT/tx" app deploy "$SRC" blog --cmd 'sleep 1' --port 18902 >/dev/null
+    run "$ROOT/tx" status-page enable
+    [ "$status" -eq 0 ]
+    page="$APPS_DIR/status/public/index.html"
+    grep -q "Partial outage" "$page"
+    grep -q "Rohit&#x27;s apps" "$page"
+    grep -q ">api<" "$page"; grep -q ">blog<" "$page"
+    ! grep -q "1890[12]" "$page"
+    ! grep -q ">status<" "$page"                 # doesn't list itself
+    [ ! -e "$APPS_DIR/status/public/.tx-app" ]  # settings file isn't served
+    grep -q 'directory.*public' "$SVDIR/tx-app-status/run"
+    python3 -c "import json;d=json.load(open('$APPS_DIR/status/public/status.json'));a={x['name']:x for x in d['apps']};assert a['api']['uptime']==100 and a['blog']['state']=='down' and a['blog']['uptime']==50"
+    "$ROOT/tx" status-page disable
+    [ ! -d "$APPS_DIR/status" ]
 }

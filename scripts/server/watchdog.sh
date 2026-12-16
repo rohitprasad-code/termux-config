@@ -62,6 +62,7 @@ check() {
     fi
 
     check_apps
+    build_status_page
 
     # sshd can be "running" yet not listening (e.g. after a network change)
     if pgrep -x sshd >/dev/null 2>&1 && ! port_in_use "$SSH_PORT"; then
@@ -92,6 +93,27 @@ check() {
     return 0
 }
 
+# Uptime history for the status page: one "epoch up|down" line per check,
+# trimmed to STATUS_DAYS.
+UPTIME_DIR="${UPTIME_DIR:-$HOME/.local/share/termux-config/uptime}"
+record() {
+    local f="$UPTIME_DIR/$1.log" max=$(( STATUS_DAYS * 86400 / WATCHDOG_INTERVAL + 100 ))
+    mkdir -p "$UPTIME_DIR"
+    echo "$(date +%s) $2" >> "$f"
+    if [ "$(wc -l < "$f")" -gt $((max + 500)) ]; then tail -n "$max" "$f" > "$f.tmp" && mv "$f.tmp" "$f"; fi
+}
+
+# Rebuilds the public status page after each round, if it's turned on.
+build_status_page() {
+    [ -f "$APPS_DIR/$STATUS_APP/.tx-app" ] || return 0
+    local py out="$APPS_DIR/$STATUS_APP/public/index.html"
+    py=$(command -v python || command -v python3) || return 0
+    UPTIME_DIR="$UPTIME_DIR" APPS_DIR="$APPS_DIR" STATUS_APP="$STATUS_APP" STATUS_TITLE="$STATUS_TITLE" \
+    STATUS_DAYS="$STATUS_DAYS" STATUS_APPS="$STATUS_APPS" WATCHDOG_INTERVAL="$WATCHDOG_INTERVAL" \
+        "$py" "$TX_ROOT/scripts/status/build.py" "$out" >/dev/null 2>&1 \
+        || log "status page build failed (tx status-page build)"
+}
+
 # Apps can be "running" yet hung or not listening. Probe each one; restart it
 # after HEALTH_FAILS failures in a row. Apps that just started get HEALTH_GRACE.
 check_apps() {
@@ -103,15 +125,22 @@ check_apps() {
         name=$(basename "$(dirname "$m")")
         port=$(sed -n 's/^PORT=//p' "$m"); path=$(sed -n 's/^HEALTH=//p' "$m")
         hf=$(health_file "$name")
-        [ "$path" = off ] && { rm -f "$hf"; continue; }
         line=$(sv status "tx-app-$name" 2>/dev/null); st=${line%%:*}
-        [ "$st" = run ] || continue                   # stopped apps are handled above
+        if [ "$st" != run ]; then                      # restarting is handled above
+            [ -f "$SVDIR/tx-app-$name/down" ] || record "$name" down
+            continue
+        fi
+        if [ "$path" = off ]; then                     # not checked: running counts as up
+            rm -f "$hf"; record "$name" up
+            continue
+        fi
         secs=$(echo "$line" | sed -n 's/.*) \([0-9]*\)s.*/\1/p')
         [ "${secs:-0}" -lt "$HEALTH_GRACE" ] && continue
 
         if app_probe "$port" "$path"; then
-            echo ok > "$hf"; continue
+            echo ok > "$hf"; record "$name" up; continue
         fi
+        record "$name" down
         fails=$(sed -n 's/^failing \([0-9]*\).*/\1/p' "$hf" 2>/dev/null)
         fails=$(( ${fails:-0} + 1 ))
         if [ "$fails" -ge "$HEALTH_FAILS" ]; then

@@ -183,6 +183,37 @@ Android killed it, brings back any enabled service that stopped, restarts sshd i
 stops answering, re-takes the wake lock, and notifies you when the battery is hot or storage
 is above 95%. `tx watchdog status`, `tx watchdog log`.
 
+## Phone hardware as an API
+
+`tx sensors start` runs a small HTTP API (port 8765) over Termux:API, so your apps or the
+Mac can use the phone's hardware. Needs the Termux:API app; Android asks for each
+permission (camera, location, SMS) the first time.
+
+```bash
+tx sensors call battery                        # works on the phone or the Mac
+tx sensors call location provider=gps
+tx sensors call photo camera=1 > selfie.jpg
+tx sensors call torch on=true
+tx sensors call say text="deploy finished"
+tx sensors call notify title=Backup text=done
+```
+
+From any app or script: `curl -H "Authorization: Bearer $TOKEN" http://<phone>:8765/battery`
+(`tx sensors token`, `tx sensors url`). `GET /` lists endpoints.
+
+Safety: every call needs the token (`tx sensors token --rotate` replaces it). Only
+endpoints in `SENSORS_ALLOW` are served; **SMS reading and sending are off** until you add
+`sms_read` / `sms_send` and run `tx sensors restart`. Set `SENSORS_BIND=127.0.0.1` to allow
+only apps on the phone. Use it over Wi-Fi or Tailscale, not a public tunnel.
+
+## Status page
+
+`tx status-page enable` publishes an uptime page for your apps: current state, uptime %
+and a bar per day for the last `STATUS_DAYS` (30). It's built from the watchdog's health
+checks, rebuilt every round, and runs as the app `status`. It shows only app names and
+up/down: no ports, commands or IPs. Make it public with `tx tunnel quick <port>` or a
+permanent tunnel (`tx status-page url`). Also served as `status.json`.
+
 ## Backups to the Mac
 
 The Mac pulls a snapshot from the phone over SSH (the phone needs no access to the Mac):
