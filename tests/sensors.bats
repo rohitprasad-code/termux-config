@@ -23,7 +23,7 @@ setup() {
 }
 
 start_server() {   # $1 = SENSORS_ALLOW
-    SENSORS_ALLOW="$1" python3 "$ROOT/scripts/sensors/server.py" 2>"$BATS_TEST_TMPDIR/server.log" &
+    SENSORS_ALLOW="$1" STATE_DIR="$BATS_TEST_TMPDIR/state" python3 "$ROOT/scripts/sensors/server.py" 2>"$BATS_TEST_TMPDIR/server.log" 3>&- &
     SERVER_PID=$!
     for _ in $(seq 1 30); do curl -fs "http://127.0.0.1:$SENSORS_PORT/health" >/dev/null && return 0; sleep 0.2; done
     cat "$BATS_TEST_TMPDIR/server.log"; return 1
@@ -48,8 +48,9 @@ api() { curl -s -o "$BATS_TEST_TMPDIR/body" -w '%{http_code}' "$@"; }
     "$ROOT/tx" sensors call say text="build done" >/dev/null
     grep -qx 'termux-torch on' "$CALLS"
     grep -qx 'termux-tts-speak build done' "$CALLS"
-    "$ROOT/tx" sensors call photo camera=1 > "$BATS_TEST_TMPDIR/pic.jpg"
-    grep -q JPEGDATA "$BATS_TEST_TMPDIR/pic.jpg"
+    "$ROOT/tx" sensors call photo camera=1 > "$BATS_TEST_TMPDIR/pic.jpg" || true
+    grep -aq JPEGDATA "$BATS_TEST_TMPDIR/pic.jpg" || {
+        echo "--- response:"; cat "$BATS_TEST_TMPDIR/pic.jpg"; echo "--- server log:"; cat "$BATS_TEST_TMPDIR/server.log"; false; }
 }
 
 @test "sensors: SMS is off unless allowed, and inputs are checked" {
@@ -76,4 +77,22 @@ api() { curl -s -o "$BATS_TEST_TMPDIR/body" -w '%{http_code}' "$@"; }
     echo "new-token" > "$SENSORS_TOKEN_FILE"
     [ "$(api -H 'Authorization: Bearer s3cret-token' "http://127.0.0.1:$SENSORS_PORT/battery")" = 401 ]
     [ "$(api -H 'Authorization: Bearer new-token' "http://127.0.0.1:$SENSORS_PORT/battery")" = 200 ]
+}
+
+@test "sensors: /stream relays the camera video, only with the token" {
+    upstream_port=$(with_lib "free_port 18960")
+    mkdir -p "$BATS_TEST_TMPDIR/cam"; echo "MJPEGFRAMES" > "$BATS_TEST_TMPDIR/cam/video"
+    (cd "$BATS_TEST_TMPDIR/cam" && exec python3 -m http.server "$upstream_port" --bind 127.0.0.1 >/dev/null 2>&1) 3>&- &
+    UP_PID=$!
+    for _ in $(seq 1 20); do with_lib "port_in_use $upstream_port" && break; sleep 0.2; done
+    SENSORS_STREAM_URL="http://127.0.0.1:$upstream_port/video" start_server "stream battery"
+    [ "$(api "http://127.0.0.1:$SENSORS_PORT/stream")" = 401 ]
+    [ "$(api "http://127.0.0.1:$SENSORS_PORT/stream?token=s3cret-token")" = 200 ]
+    grep -q MJPEGFRAMES "$BATS_TEST_TMPDIR/body"
+    # ?token= also works for other GETs (browsers), and isn't written to the log
+    [ "$(api "http://127.0.0.1:$SENSORS_PORT/battery?token=s3cret-token")" = 200 ]
+    ! grep -q s3cret "$BATS_TEST_TMPDIR/server.log"
+    kill "$UP_PID"; wait "$UP_PID" 2>/dev/null || true
+    [ "$(api "http://127.0.0.1:$SENSORS_PORT/stream?token=s3cret-token")" = 502 ]
+    grep -q "IP Webcam" "$BATS_TEST_TMPDIR/body"
 }

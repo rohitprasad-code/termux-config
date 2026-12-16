@@ -146,7 +146,7 @@ meta() { sed -n "s/^$2=//p" "$APPS_DIR/$1/.tx-app"; }
 
 # --- app health checks ---
 start_http() {   # serve $1 on $2 in the background
-    (cd "$1" && exec python3 -m http.server "$2" --bind 127.0.0.1 >/dev/null 2>&1) &
+    (cd "$1" && exec python3 -m http.server "$2" --bind 127.0.0.1 >/dev/null 2>&1) 3>&- &
     HTTP_PID=$!
     for _ in 1 2 3 4 5 6 7 8 9 10; do with_lib "port_in_use $2" && return 0; sleep 0.3; done
     return 1

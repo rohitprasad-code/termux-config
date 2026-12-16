@@ -2,6 +2,7 @@
 """HTTP API for the phone's hardware, through Termux:API.
 
 Every request except GET /health needs:  Authorization: Bearer <token>
+(GET requests may pass ?token=<token> instead, for browsers, <img> and VLC.)
 Only endpoints listed in SENSORS_ALLOW are served (SMS is off unless you add it).
 
   GET  /                 list endpoints and which are enabled
@@ -9,6 +10,7 @@ Only endpoints listed in SENSORS_ALLOW are served (SMS is off unless you add it)
   GET  /battery          battery level, temperature, charging state
   GET  /location         ?provider=network|gps|passive
   GET  /photo            ?camera=0 (back) | 1 (front)  -> image/jpeg
+  GET  /stream           live video from the IP Webcam app (SENSORS_STREAM_URL), as MJPEG
   POST /torch            {"on": true}
   POST /say              {"text": "hello"}
   POST /notify           {"title": "...", "text": "..."}
@@ -27,6 +29,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -35,6 +39,10 @@ ALLOW = set(os.environ.get("SENSORS_ALLOW", "").split())
 TIMEOUT = int(os.environ.get("SENSORS_TIMEOUT", "30"))
 BIND = os.environ.get("SENSORS_BIND", "0.0.0.0")
 PORT = int(os.environ.get("SENSORS_PORT", "8765"))
+STREAM_URL = os.environ.get("SENSORS_STREAM_URL", "http://127.0.0.1:8090/video")
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "camera"))
+import camlib  # noqa: E402  (shared camera lock with motion alerts and timelapse)
 
 
 class ApiError(Exception):
@@ -120,11 +128,15 @@ def photo(p):
     fd, path = tempfile.mkstemp(suffix=".jpg")
     os.close(fd)
     try:
-        run(["termux-camera-photo", "-c", str(camera), path])
+        try:
+            camlib.capture(path, camera, timeout=TIMEOUT)
+        except camlib.CameraError as e:
+            raise ApiError(502, str(e))
         with open(path, "rb") as f:
             data = f.read()
     finally:
-        os.unlink(path)
+        if os.path.exists(path):
+            os.unlink(path)
     if not data:
         raise ApiError(502, "camera returned no image (is the camera permission granted to Termux:API?)")
     return ("image/jpeg", data)
@@ -176,6 +188,7 @@ ROUTES = {
     ("GET", "/battery"): ("battery", battery),
     ("GET", "/location"): ("location", location),
     ("GET", "/photo"): ("photo", photo),
+    ("GET", "/stream"): ("stream", None),   # handled in Handler.stream
     ("POST", "/torch"): ("torch", torch),
     ("POST", "/say"): ("say", say),
     ("POST", "/notify"): ("notify", notify),
@@ -202,11 +215,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def authorized(self):
+    def authorized(self, query=""):
         expected = token()
         given = self.headers.get("Authorization", "")
         if given.startswith("Bearer "):
             given = given[7:].strip()
+        elif self.command == "GET":
+            given = parse_qs(query).get("token", [""])[-1]
         return bool(expected) and hmac.compare_digest(given.encode(), expected.encode())
 
     def params(self, query):
@@ -236,7 +251,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/health" and self.command == "GET":
                 return self.send(200, b"ok\n", "text/plain")
-            if not self.authorized():
+            if not self.authorized(url.query):
                 time.sleep(1)  # slow down token guessing
                 raise ApiError(401, "missing or wrong token (Authorization: Bearer <token>)")
             if path == "/" and self.command == "GET":
@@ -251,6 +266,8 @@ class Handler(BaseHTTPRequestHandler):
             perm, fn = route
             if perm not in ALLOW:
                 raise ApiError(403, f"{path} is disabled; add {perm} to SENSORS_ALLOW and run: tx sensors restart")
+            if fn is None:
+                return self.stream()
             result = fn(self.params(url.query))
             if isinstance(result, tuple):
                 return self.send(200, result[1], result[0])
@@ -259,6 +276,27 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(e.status, {"error": str(e)})
         except Exception as e:  # never crash the server on one bad request
             return self.send(500, {"error": f"{type(e).__name__}: {e}"})
+
+    def stream(self):
+        """Relays the IP Webcam app's MJPEG stream, so it's only reachable with the token."""
+        try:
+            upstream = urllib.request.urlopen(STREAM_URL, timeout=10)
+        except (urllib.error.URLError, OSError) as e:
+            raise ApiError(502, "no video at %s (%s). Start the IP Webcam app's server on port 8090, "
+                                "or set SENSORS_STREAM_URL" % (STREAM_URL, getattr(e, "reason", e)))
+        with upstream:
+            self.send_response(200)
+            self.send_header("Content-Type", upstream.headers.get("Content-Type", "multipart/x-mixed-replace"))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                while True:
+                    chunk = upstream.read(64 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass  # viewer closed the stream
 
     do_GET = handle_any
     do_POST = handle_any

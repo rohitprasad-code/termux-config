@@ -134,7 +134,8 @@ svc_state() { sv status "$(svc_name "$1")" 2>/dev/null | cut -d: -f1; }
 
 wait_running() {
     local svc; svc=$(svc_name "$1")
-    for _ in 1 2 3 4 5 6; do [ -e "$SVDIR/$svc/supervise" ] && break; sleep 1; done
+    # runsvdir picks up a new service within ~5s (skipped when TX_APP_SETTLE=0, in tests)
+    [ "${TX_APP_SETTLE:-2}" = 0 ] || for _ in 1 2 3 4 5 6; do [ -e "$SVDIR/$svc/supervise" ] && break; sleep 1; done
     sv-enable "$svc" >/dev/null 2>&1 || sv up "$svc" >/dev/null 2>&1
     sleep "${TX_APP_SETTLE:-2}"
     [ "$(svc_state "$1")" = "run" ]

@@ -206,6 +206,54 @@ endpoints in `SENSORS_ALLOW` are served; **SMS reading and sending are off** unt
 `sms_read` / `sms_send` and run `tx sensors restart`. Set `SENSORS_BIND=127.0.0.1` to allow
 only apps on the phone. Use it over Wi-Fi or Tailscale, not a public tunnel.
 
+### Live camera video on the Mac
+
+`tx sensors` takes single photos. For live video, `tx camera` opens the phone's camera in a
+window on the Mac using [scrcpy](https://github.com/Genymobile/scrcpy), over the same
+Wireless debugging connection as `tx headless` (no app on the phone). Needs Android 12+.
+
+```bash
+brew install scrcpy
+tx camera                              # back camera
+tx camera front --size 1280 --fps 30
+tx camera --record clip.mp4            # watch and save
+tx camera --record night.mp4 --no-view # save only; Ctrl+C to stop
+tx camera --list                       # cameras and sizes
+tx camera -- --orientation=90          # pass any other scrcpy option
+```
+
+### Motion alerts, timelapse and a live stream
+
+**Motion alerts** turn the phone into a security camera. Every 10s it takes a photo and
+compares it with the last one; when more than 3% of the picture changes it saves the photo
+to `~/motion/<date>/`, shows a notification with it, and posts it to `MOTION_WEBHOOK`.
+
+```bash
+tx motion start                       # on the phone (installs python-pillow if needed)
+tx motion status | log | list         # also work from the Mac
+tx motion pull                        # Mac: copy the photos to ~/Pictures/phone-motion
+```
+
+Alerts anywhere: set `MOTION_WEBHOOK=https://ntfy.sh/<long-secret-topic>` and subscribe
+to the topic in the ntfy app; each alert arrives with its photo. Tune `MOTION_THRESHOLD`
+(lower = more sensitive) and `MOTION_COOLDOWN`. Photos may play the shutter sound: use silent mode.
+
+**Timelapse**:
+
+```bash
+tx timelapse start garden --every 30s --for 8h   # runs in the background
+tx timelapse list
+tx timelapse make garden                         # MP4 with ffmpeg (24 fps)
+tx timelapse pull garden                         # Mac: save to ~/Movies
+```
+
+Motion alerts, timelapse and `/photo` share the camera and take turns, so they can run together.
+
+**Live stream URL** (for browsers, VLC or apps): install the free IP Webcam app, set its port
+to 8090 and start its server. `GET /stream` on the sensors API relays that video, so it's
+only reachable with your token: `http://<phone>:8765/stream?token=<token>`
+(`tx sensors url` prints it). Don't expose IP Webcam's own port; use the relay.
+
 ## Status page
 
 `tx status-page enable` publishes an uptime page for your apps: current state, uptime %

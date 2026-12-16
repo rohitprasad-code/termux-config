@@ -37,8 +37,8 @@ write_service() {
         echo '#!/data/data/com.termux/files/usr/bin/sh'
         echo '# Managed by termux-config (tx sensors)'
         echo 'exec 2>&1'
-        printf 'export SENSORS_TOKEN_FILE=%q SENSORS_PORT=%q SENSORS_BIND=%q SENSORS_ALLOW=%q\n' \
-            "$TOKEN_FILE" "$SENSORS_PORT" "$SENSORS_BIND" "$SENSORS_ALLOW"
+        printf 'export SENSORS_TOKEN_FILE=%q SENSORS_PORT=%q SENSORS_BIND=%q SENSORS_ALLOW=%q SENSORS_STREAM_URL=%q STATE_DIR=%q\n' \
+            "$TOKEN_FILE" "$SENSORS_PORT" "$SENSORS_BIND" "$SENSORS_ALLOW" "$SENSORS_STREAM_URL" "$STATE_DIR"
         printf 'exec python %q\n' "$SERVER"
     } > "$sd/run"
     printf '#!/data/data/com.termux/files/usr/bin/sh\nexec svlogd -tt %q\n' "$LOG_DIR" > "$sd/log/run"
@@ -133,6 +133,9 @@ case "$cmd" in
         echo
         echo "Example (token: tx sensors token):"
         echo "  curl -H \"Authorization: Bearer \$TOKEN\" http://${ip:-127.0.0.1}:$SENSORS_PORT/battery"
+        echo
+        echo "Live video (IP Webcam app on port 8090), open in a browser or VLC:"
+        echo "  http://${ip:-127.0.0.1}:$SENSORS_PORT/stream?token=\$TOKEN"
         echo
         echo "Keep it off public tunnels: anyone with the token can use what's enabled." ;;
     call)

@@ -43,10 +43,17 @@ From the Mac
   push [dir] [name] [--port N] [--cmd "..."] [--watch]
                              send a project to the phone and run it as an app (--watch: live reload)
   dash [--once] [seconds]    live dashboard of the phone (q to quit)
+  camera [back|front] [--record f.mp4] [--no-view] [--size N] [--fps N] [--list]
+                             live camera video on the Mac (scrcpy over Wireless debugging)
 
 Sensors API (phone): battery, GPS, camera, torch, speech, notifications, SMS over HTTP
   sensors start|stop|restart|status | token [--rotate] | url
   sensors call <endpoint> [key=value ...]   (also from the Mac), e.g. call photo > pic.jpg
+
+Camera (phone; status/list/stop also from the Mac)
+  motion start|stop|status|log|list | motion pull (Mac)
+                             motion alerts: photo + notification (+ webhook) when the picture changes
+  timelapse start <name> --every 10s [--for 2h] | stop | list | make <name> | pull <name> (Mac)
 
 Status page (phone): public uptime page built from the health checks
   status-page enable|build|disable|url
@@ -110,9 +117,12 @@ case "$cmd:$sub" in
     app:*)      run server/app.sh ${sub:+"$sub"} "$@" ;;
     watchdog:*) run server/watchdog.sh ${sub:+"$sub"} "$@" ;;
     sensors:*)     run sensors/sensors.sh ${sub:+"$sub"} "$@" ;;
+    motion:*)      run camera/motion.sh ${sub:+"$sub"} "$@" ;;
+    timelapse:*)   run camera/timelapse.sh ${sub:+"$sub"} "$@" ;;
     status-page:*) run status/statuspage.sh ${sub:+"$sub"} "$@" ;;
     push:*) run remote/push.sh ${sub:+"$sub"} "$@" ;;
     dash:*) run remote/dash.sh ${sub:+"$sub"} "$@" ;;
+    camera:*) run remote/camera.sh ${sub:+"$sub"} "$@" ;;
     headless:*) run headless/headless.sh ${sub:+"$sub"} "$@" ;;
 
     pkg:backup)  run packages/backup.sh "$@" ;;

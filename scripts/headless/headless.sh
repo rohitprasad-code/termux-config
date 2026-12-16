@@ -27,47 +27,8 @@ global animator_duration_scale 0
 global settings_enable_monitor_phantom_procs false"
 PHANTOM_MAX=2147483647
 
-has adb || die "adb not found. Install it: brew install android-platform-tools"
-
-SERIAL=""
-a()  { adb -s "$SERIAL" "$@"; }
-as() { adb -s "$SERIAL" shell "$@" 2>/dev/null | tr -d '\r'; }
-
-connected() { adb devices 2>/dev/null | awk 'NR>1 && $2=="device" {print $1}'; }
-
-pick_device() {
-    local list
-    list=$(connected)
-    if [ -z "$list" ] && [ -n "$ADB_TARGET" ]; then
-        adb connect "$ADB_TARGET" >/dev/null 2>&1; list=$(connected)
-    fi
-    if [ -z "$list" ]; then
-        # Wireless debugging advertises itself on the network; connect to it
-        local svc
-        for svc in $(adb mdns services 2>/dev/null | awk '/_adb-tls-connect/ {print $NF}'); do
-            adb connect "$svc" >/dev/null 2>&1
-        done
-        list=$(connected)
-    fi
-    if [ -z "$list" ]; then
-        cat >&2 <<EOF
-✗ No phone found over adb.
-  1. On the phone: Settings > Developer options > Wireless debugging (turn on).
-  2. First time only: tap "Pair device with pairing code", then run:
-       tx headless pair <ip:port shown there> <code>
-  3. Run tx headless again. (Same Wi-Fi as the Mac.)
-EOF
-        exit 1
-    fi
-    if [ -n "${ADB_SERIAL:-}" ]; then SERIAL="$ADB_SERIAL"
-    else
-        SERIAL=$(echo "$list" | head -1)
-        [ "$(echo "$list" | wc -l)" -gt 1 ] && warn "Several devices; using $SERIAL (set ADB_SERIAL to choose)"
-    fi
-    ok "Phone: $(as getprop ro.product.model) (Android $(as getprop ro.build.version.release)) via $SERIAL"
-}
-
-sdk() { as getprop ro.build.version.sdk; }
+# shellcheck source=../../lib/adb.sh
+. "$TX_ROOT/lib/adb.sh"
 
 prev_file() {
     local id; id=$(as settings get secure android_id); [ -n "$id" ] || id=$(echo "$SERIAL" | tr -c 'a-zA-Z0-9\n' _)
