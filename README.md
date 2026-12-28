@@ -16,6 +16,7 @@ termux-config/
 │   └── ssh/config          # shared SSH options (installed to ~/.ssh/config.d/)
 └── scripts/
     ├── doctor.sh           # tx doctor
+    ├── selftest.sh         # tx selftest
     ├── setup/              # dotfiles, storage
     ├── ssh/                # info, trust, keygen, harden
     ├── server/             # setup, status, serve, tunnel
@@ -95,10 +96,27 @@ tx doctor
 | `tx pkg restore [file]` | install only the missing packages | latest backup |
 | `tx editor patch` | fix VS Code / Antigravity Remote SSH | |
 | `tx doctor` | check required pieces | |
+| `tx selftest [--quick]` | try the real features and print pass/fail; on the phone or from the Mac | |
 | `tx config` | show settings in effect | |
 | `tx update [--pull-only]` | pull the latest repo, then install anything new (finished steps are skipped) | |
 
 Services: `sv status <name>`, `sv restart <name>`, logs in `$PREFIX/var/log/sv/<name>/current`.
+
+### Self-test
+
+`tx doctor` checks that things are installed. `tx selftest` checks that they work, by using them:
+
+```bash
+tx selftest           # on the phone, or on the Mac (adds SSH and backup checks, then runs the phone's tests)
+tx selftest --quick   # services only: starts nothing, uses no hardware
+```
+
+- **Services:** sshd, the service manager, every enabled service, the watchdog
+- **Apps:** deploys a throwaway app, opens it, crashes it to see it restart, builds a status page, removes it
+- **Hardware:** a private copy of the sensors API (battery, wrong token refused, photo, torch) and a notification
+- **From the Mac:** passwordless SSH, and a one-file trial backup into a temp folder
+
+Everything it makes is deleted afterwards. The torch blinks once. It doesn't test sending SMS, speech, tunnels, `tx headless` or `tx camera`. It exits with 1 if anything failed.
 
 ## Settings and defaults
 

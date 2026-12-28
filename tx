@@ -86,6 +86,7 @@ Editor (phone)
 
 Other
   doctor                     check that everything required is in place
+  selftest [--quick]         try the real features and print pass/fail (phone, or from the Mac)
   config                     show settings in effect and where they come from
   update [--pull-only]       pull the latest repo, then install anything new (skips what's done)
 EOF
@@ -133,6 +134,7 @@ case "$cmd:$sub" in
     backup:*) run backup/backup.sh ${sub:+"$sub"} "$@" ;;
 
     doctor:*) run doctor.sh ;;
+    selftest:*) run selftest.sh ${sub:+"$sub"} "$@" ;;
 
     connect:*) run ssh/connect.sh ${sub:+"$sub"} "$@" ;;
 
