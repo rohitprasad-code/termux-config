@@ -12,8 +12,9 @@ Only endpoints listed in SENSORS_ALLOW are served (SMS is off unless you add it)
   GET  /photo            ?camera=0 (back) | 1 (front)  -> image/jpeg
   GET  /stream           live video from the IP Webcam app (SENSORS_STREAM_URL), as MJPEG
   GET  /camera           web page: live view, photos, torch, recent motion (asks for the token)
-  GET  /motion           ?limit=24   names of the newest motion-alert photos
+  GET  /motion           ?limit=24   names of the newest motion-alert photos, and which have a clip
   GET  /motion/photo     ?name=YYYY-MM-DD/HHMMSS.jpg  -> image/jpeg
+  GET  /motion/clip      ?name=YYYY-MM-DD/HHMMSS.mp4  -> video/mp4
   POST /torch            {"on": true}
   POST /say              {"text": "hello"}
   POST /notify           {"title": "...", "text": "..."}
@@ -167,18 +168,28 @@ def motion_list(p):
         photos += [f"{day}/{f}" for f in files]
         if len(photos) >= limit:
             break
-    return {"photos": photos[:limit]}
+    photos = photos[:limit]
+    clips = [n[:-4] + ".mp4" for n in photos]
+    return {"photos": photos, "clips": [c for c in clips if os.path.exists(os.path.join(MOTION_DIR, c))]}
+
+
+def motion_file(p, ext, ctype):
+    day, _, name = str(p.get("name", "")).partition("/")
+    if not (MOTION_DAY.fullmatch(day) and re.fullmatch(r"[0-9]{6}\." + ext, name)):   # also keeps ../ out
+        raise ApiError(400, f"name must look like 2026-01-31/235959.{ext} (GET /motion lists them)")
+    try:
+        with open(os.path.join(MOTION_DIR, day, name), "rb") as f:
+            return (ctype, f.read())
+    except OSError:
+        raise ApiError(404, "no such motion file")
 
 
 def motion_photo(p):
-    day, _, name = str(p.get("name", "")).partition("/")
-    if not (MOTION_DAY.fullmatch(day) and MOTION_FILE.fullmatch(name)):   # also keeps ../ out
-        raise ApiError(400, "name must look like 2026-01-31/235959.jpg (GET /motion lists them)")
-    try:
-        with open(os.path.join(MOTION_DIR, day, name), "rb") as f:
-            return ("image/jpeg", f.read())
-    except OSError:
-        raise ApiError(404, "no such motion photo")
+    return motion_file(p, "jpg", "image/jpeg")
+
+
+def motion_clip(p):
+    return motion_file(p, "mp4", "video/mp4")
 
 
 def torch(p):
@@ -230,6 +241,7 @@ ROUTES = {
     ("GET", "/stream"): ("stream", None),   # handled in Handler.stream
     ("GET", "/motion"): ("motion", motion_list),
     ("GET", "/motion/photo"): ("motion", motion_photo),
+    ("GET", "/motion/clip"): ("motion", motion_clip),
     ("POST", "/torch"): ("torch", torch),
     ("POST", "/say"): ("say", say),
     ("POST", "/notify"): ("notify", notify),
@@ -241,7 +253,7 @@ ROUTES = {
 
 PAGE_HEADERS = (
     ("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-                                "img-src 'self' blob:; connect-src 'self'; form-action 'none'; "
+                                "img-src 'self' blob:; media-src blob:; connect-src 'self'; form-action 'none'; "
                                 "base-uri 'none'; frame-ancestors 'none'"),
     ("Referrer-Policy", "no-referrer"),
 )

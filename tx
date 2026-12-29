@@ -51,8 +51,9 @@ Sensors API (phone): battery, GPS, camera, torch, speech, notifications, SMS ove
   sensors call <endpoint> [key=value ...]   (also from the Mac), e.g. call photo > pic.jpg
 
 Camera (phone; status/list/stop also from the Mac)
-  motion start|stop|status|log|list | motion pull (Mac)
+  motion start [--video]|stop|status|log|list | motion pull (Mac)
                              motion alerts: photo + notification (+ webhook) when the picture changes
+                             --video: also record a clip (needs the IP Webcam app)
   timelapse start <name> --every 10s [--for 2h] | stop | list | make <name> | pull <name> (Mac)
 
 Status page (phone): public uptime page built from the health checks

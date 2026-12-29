@@ -52,7 +52,7 @@ call_local() {
     [ -f "$TOKEN_FILE" ] || die "No token yet. Run: tx sensors start"
     ep="/${ep#/}"
     local method=POST
-    case "$ep" in /|/battery|/location|/photo|/motion|/motion/photo|/sms|/health) method=GET ;; esac
+    case "$ep" in /|/battery|/location|/photo|/motion|/motion/photo|/motion/clip|/sms|/health) method=GET ;; esac
     has curl || need_pkg curl
     local url="http://127.0.0.1:$SENSORS_PORT$ep" kv
     local args=(-sS -m 90 -H "Authorization: Bearer $(cat "$TOKEN_FILE")")

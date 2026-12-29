@@ -11,18 +11,31 @@ Run by `tx motion start` as a service. Settings come from the environment:
   MOTION_DIR        where alert photos are saved (by day)
   MOTION_KEEP_DAYS  days of photos to keep (default 7)
   MOTION_WEBHOOK    URL that gets the photo as a POST (works with ntfy.sh topics)
+  MOTION_MAX_MB     delete the oldest photos and clips above this size (default 2000)
   MOTION_ROUNDS     stop after this many photos (tests; default: run forever)
+
+With MOTION_VIDEO=on it watches the IP Webcam app's live video instead, and saves
+a clip of each movement next to its photo (see motionvideo.py):
+  SENSORS_STREAM_URL  the video
+  MOTION_CLIP_BEFORE  seconds kept from before the movement (default 3)
+  MOTION_CLIP_AFTER   stop after this many seconds without movement (default 5)
+  MOTION_CLIP_MAX     longest clip in seconds; a new one starts after it (default 60)
+In this mode MOTION_COOLDOWN limits alerts, not recording.
 """
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import camlib  # noqa: E402
+import motionvideo  # noqa: E402
 
 E = os.environ.get
 INTERVAL = float(E("MOTION_INTERVAL", "10"))
@@ -33,6 +46,12 @@ OUT = E("MOTION_DIR") or os.path.expanduser("~/motion")
 KEEP_DAYS = int(E("MOTION_KEEP_DAYS", "7"))
 WEBHOOK = E("MOTION_WEBHOOK", "")
 ROUNDS = int(E("MOTION_ROUNDS", "0"))
+MAX_MB = float(E("MOTION_MAX_MB", "2000"))
+VIDEO = E("MOTION_VIDEO", "off").lower() in ("on", "1", "true", "yes")
+STREAM_URL = E("SENSORS_STREAM_URL", "http://127.0.0.1:8090/video")
+CLIP_BEFORE = float(E("MOTION_CLIP_BEFORE", "3"))
+CLIP_AFTER = float(E("MOTION_CLIP_AFTER", "5"))
+CLIP_MAX = float(E("MOTION_CLIP_MAX", "60"))
 WORK = os.path.join(OUT, ".work")
 
 
@@ -71,10 +90,85 @@ def prune():
     for d in os.listdir(OUT):
         if len(d) == 10 and d[4] == "-" and d < cutoff:
             shutil.rmtree(os.path.join(OUT, d), ignore_errors=True)
+    # Then the oldest files until the rest fits; only names this program makes
+    files = []
+    for d in filter(re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}").fullmatch, os.listdir(OUT)):
+        for f in filter(re.compile(r"[0-9]{6}\.(jpg|mp4)").fullmatch, os.listdir(os.path.join(OUT, d))):
+            files.append(os.path.join(OUT, d, f))
+    files.sort()
+    sizes = [os.path.getsize(f) for f in files]
+    total = sum(sizes)
+    for f, size in zip(files, sizes):
+        if total <= MAX_MB * 1e6:
+            break
+        os.unlink(f)
+        total -= size
+
+
+def new_path(ext):
+    now = datetime.now()
+    day = os.path.join(OUT, now.strftime("%Y-%m-%d"))
+    os.makedirs(day, exist_ok=True)
+    return os.path.join(day, now.strftime("%H%M%S") + ext)
+
+
+def video_main():
+    for f in os.listdir(WORK):
+        os.unlink(os.path.join(WORK, f))   # unfinished clips from a crash
+    state = {"alert": 0.0, "prune": 0.0}
+
+    def alert(photo, pct):
+        notify(photo, pct)
+        post(photo, pct)
+
+    def on_start(jpeg, pct):
+        photo = new_path(".jpg")
+        with open(photo, "wb") as f:
+            f.write(jpeg)
+        log("motion: %.1f%% changed -> %s, recording" % (pct, photo))
+        if time.time() - state["alert"] >= COOLDOWN:
+            state["alert"] = time.time()
+            threading.Thread(target=alert, args=(photo, pct), daemon=not ROUNDS).start()
+        return photo[:-4] + ".mp4"
+
+    def tick():
+        state["ok"] = True
+        if time.time() - state["prune"] > 600:
+            state["prune"] = time.time()
+            prune()
+
+    # `sv stop` sends TERM: leave normally, so the clip being recorded is saved
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    encoder = motionvideo.Encoder(log)
+    recorder = motionvideo.Recorder(WORK, THRESHOLD, CLIP_BEFORE, CLIP_AFTER, CLIP_MAX, on_start, encoder, log)
+    errors = rounds = 0
+    log("watching the live video, recording above %g%% changed" % THRESHOLD)
+    try:
+        while True:
+            state["ok"] = False
+            try:
+                motionvideo.watch(STREAM_URL, recorder, tick)
+                reason = "it ended"
+            except ImportError:
+                sys.exit("Pillow is missing. On the phone: pkg install python-pillow")
+            except (OSError, ValueError) as e:
+                reason = str(getattr(e, "reason", e))
+            errors = 1 if state["ok"] else errors + 1
+            rounds += 1
+            if ROUNDS and rounds >= ROUNDS:
+                return
+            wait = min(60, 5 * 2 ** min(errors - 1, 4))
+            log("video error: %s (%s); is IP Webcam's server on? Trying again in %ds" % (reason, STREAM_URL, wait))
+            time.sleep(wait)
+    finally:
+        recorder.finish()
+        encoder.jobs.join()
 
 
 def main():
     os.makedirs(WORK, exist_ok=True)
+    if VIDEO:
+        return video_main()
     prev, cur = os.path.join(WORK, "prev.jpg"), os.path.join(WORK, "cur.jpg")
     if os.path.exists(prev):
         os.unlink(prev)  # a stale picture from a previous run isn't a fair comparison
@@ -88,10 +182,7 @@ def main():
             if os.path.exists(prev):
                 pct = camlib.difference(prev, cur)
                 if pct >= THRESHOLD and time.time() - last_alert >= COOLDOWN:
-                    now = datetime.now()
-                    day = os.path.join(OUT, now.strftime("%Y-%m-%d"))
-                    os.makedirs(day, exist_ok=True)
-                    saved = os.path.join(day, now.strftime("%H%M%S") + ".jpg")
+                    saved = new_path(".jpg")
                     shutil.copyfile(cur, saved)
                     log("motion: %.1f%% changed -> %s" % (pct, saved))
                     notify(saved, pct)

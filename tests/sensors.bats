@@ -125,6 +125,16 @@ api() { curl -s -o "$BATS_TEST_TMPDIR/body" -w '%{http_code}' "$@"; }
     [ "$(api -H "$auth" "$base/motion/photo?name=2026-01-02/../../token")" = 400 ]
     [ "$(api -H "$auth" "$base/motion/photo?name=../token")" = 400 ]
     [ "$(api -H "$auth" "$base/motion/photo?name=2026-01-02/111111.jpg")" = 404 ]
+    # clips: listed only for photos that have one, same checks
+    [[ "$output" == *'"clips": []'* ]] || false
+    echo CLIP > "$MOTION_DIR/2026-01-01/235959.mp4"
+    run "$ROOT/tx" sensors call motion
+    [[ "$output" == *'2026-01-01/235959.mp4'* ]] || false
+    [[ "$output" != *'080000.mp4'* ]] || false
+    [ "$(api "$base/motion/clip?name=2026-01-01/235959.mp4")" = 401 ]
+    [ "$(api -H "$auth" "$base/motion/clip?name=2026-01-01/235959.mp4")" = 200 ]
+    grep -qx CLIP "$BATS_TEST_TMPDIR/body"
+    [ "$(api -H "$auth" "$base/motion/clip?name=../token")" = 400 ]
 }
 
 @test "sensors: motion photos need the motion permission; no folder means an empty list" {

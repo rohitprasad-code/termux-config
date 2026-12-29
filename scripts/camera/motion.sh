@@ -4,10 +4,15 @@
 # the photo, shows a notification with it, and posts it to MOTION_WEBHOOK.
 #
 # Usage:
-#   tx motion start | stop | status | log      (phone; status/log also work from the Mac)
-#   tx motion list [YYYY-MM-DD]                saved alert photos
-#   tx motion pull [folder]                    (Mac) copy alert photos to the Mac
+#   tx motion start [--video|--photo]          (phone) --video: record a clip of each movement
+#   tx motion stop | status | log              (status/log also work from the Mac)
+#   tx motion list [YYYY-MM-DD]                saved alert photos and clips
+#   tx motion pull [folder]                    (Mac) copy alert photos and clips to the Mac
 #                                              (default ~/Pictures/phone-motion)
+#
+# --video watches the IP Webcam app's live video (start its server on port 8090) and
+# saves an MP4 that begins a few seconds before the movement. While that app runs,
+# single photos (tx sensors, timelapse) usually can't use the camera.
 #
 # Tip: get alerts anywhere with ntfy: set MOTION_WEBHOOK=https://ntfy.sh/<secret-topic>
 # and subscribe to that topic in the ntfy app. Each photo may play the camera
@@ -32,9 +37,11 @@ write_service() {
         echo '#!/data/data/com.termux/files/usr/bin/sh'
         echo '# Managed by termux-config (tx motion)'
         echo 'exec 2>&1'
-        printf 'export STATE_DIR=%q MOTION_DIR=%q MOTION_INTERVAL=%q MOTION_THRESHOLD=%q MOTION_CAMERA=%q MOTION_COOLDOWN=%q MOTION_KEEP_DAYS=%q MOTION_WEBHOOK=%q\n' \
+        printf 'export STATE_DIR=%q MOTION_DIR=%q MOTION_INTERVAL=%q MOTION_THRESHOLD=%q MOTION_CAMERA=%q MOTION_COOLDOWN=%q MOTION_KEEP_DAYS=%q MOTION_WEBHOOK=%q MOTION_MAX_MB=%q\n' \
             "$STATE_DIR" "$MOTION_DIR" "$MOTION_INTERVAL" "$MOTION_THRESHOLD" "$MOTION_CAMERA" \
-            "$MOTION_COOLDOWN" "$MOTION_KEEP_DAYS" "$MOTION_WEBHOOK"
+            "$MOTION_COOLDOWN" "$MOTION_KEEP_DAYS" "$MOTION_WEBHOOK" "$MOTION_MAX_MB"
+        printf 'export MOTION_VIDEO=%q SENSORS_STREAM_URL=%q MOTION_CLIP_BEFORE=%q MOTION_CLIP_AFTER=%q MOTION_CLIP_MAX=%q\n' \
+            "$MOTION_VIDEO" "$SENSORS_STREAM_URL" "$MOTION_CLIP_BEFORE" "$MOTION_CLIP_AFTER" "$MOTION_CLIP_MAX"
         printf 'exec python %q\n' "$TX_ROOT/scripts/camera/motion.py"
     } > "$sd/run"
     printf '#!/data/data/com.termux/files/usr/bin/sh\nexec svlogd -tt %q\n' "$LOG_DIR" > "$sd/log/run"
@@ -44,17 +51,31 @@ write_service() {
 cmd="${1:-status}"; [ $# -gt 0 ] && shift
 case "$cmd" in
     start)
+        case "${1:-}" in
+            "") ;;
+            --video) MOTION_VIDEO=on ;;
+            --photo) MOTION_VIDEO=off ;;
+            *) die "Usage: tx motion start [--video|--photo]" ;;
+        esac
         require_termux
         services_available || die "Service manager missing. Run 'tx server setup' first."
         need_pkg python
         python -c 'import PIL' 2>/dev/null || { info "Installing python-pillow"; pkg install -y python-pillow >/dev/null || die "Couldn't install python-pillow"; }
         need_pkg termux-camera-photo termux-api
+        [ "$MOTION_VIDEO" != on ] || need_pkg ffmpeg
         write_service
         for _ in 1 2 3 4 5 6; do [ -e "$SVDIR/$SVC/supervise" ] && break; sleep 1; done
         sv-enable "$SVC" >/dev/null 2>&1 || sv up "$SVC" >/dev/null 2>&1
         sv restart "$SVC" >/dev/null 2>&1 || true
-        ok "Motion alerts on: camera $MOTION_CAMERA every ${MOTION_INTERVAL}s, alert above ${MOTION_THRESHOLD}% changed"
-        echo "  Photos:  $MOTION_DIR (kept $MOTION_KEEP_DAYS days)"
+        if [ "$MOTION_VIDEO" = on ]; then
+            ok "Recording on motion: clips of up to ${MOTION_CLIP_MAX}s when more than ${MOTION_THRESHOLD}% changes"
+            curl -s -o /dev/null -m 3 -r 0-0 "$SENSORS_STREAM_URL"; rc=$?
+            # 28 = still streaming when the time ran out, which is what a video does
+            [ "$rc" = 0 ] || [ "$rc" = 28 ] || warn "No video at $SENSORS_STREAM_URL yet. Start the IP Webcam app's server on port 8090."
+        else
+            ok "Motion alerts on: camera $MOTION_CAMERA every ${MOTION_INTERVAL}s, alert above ${MOTION_THRESHOLD}% changed"
+        fi
+        echo "  Saved:   $MOTION_DIR (kept $MOTION_KEEP_DAYS days, up to $MOTION_MAX_MB MB)"
         [ -n "$MOTION_WEBHOOK" ] && echo "  Webhook: $MOTION_WEBHOOK"
         echo "  Log:     tx motion log" ;;
     stop)
@@ -66,8 +87,9 @@ case "$cmd" in
         st=$(sv status "$SVC" 2>/dev/null | cut -d: -f1)
         if [ "$st" = run ]; then ok "Motion alerts on"; else warn "Motion alerts ${st:-off} (tx motion start)"; fi
         n=$(find "$MOTION_DIR" -path "$MOTION_DIR/.work" -prune -o -name '*.jpg' -print 2>/dev/null | wc -l | tr -d ' ')
-        echo "  Saved alerts: $n in $MOTION_DIR"
-        [ -f "$LOG_DIR/current" ] && { echo "  Recent:"; grep -h 'motion:\|error' "$LOG_DIR/current" | tail -n 3 | sed 's/^/    /'; } ;;
+        c=$(find "$MOTION_DIR" -path "$MOTION_DIR/.work" -prune -o -name '*.mp4' -print 2>/dev/null | wc -l | tr -d ' ')
+        echo "  Saved alerts: $n photos, $c clips in $MOTION_DIR"
+        [ -f "$LOG_DIR/current" ] && { echo "  Recent:"; grep -h 'motion:\|clip:\|error' "$LOG_DIR/current" | tail -n 3 | sed 's/^/    /'; } ;;
     log)
         on_phone_or_ssh log
         [ -f "$LOG_DIR/current" ] || die "No log yet"
@@ -79,7 +101,8 @@ case "$cmd" in
             found=0
             for d in "$MOTION_DIR"/????-??-??; do
                 [ -d "$d" ] || continue; found=1
-                printf '  %s  %s photos\n' "$(basename "$d")" "$(find "$d" -name '*.jpg' | wc -l | tr -d ' ')"
+                printf '  %s  %s photos, %s clips\n' "$(basename "$d")" \
+                    "$(find "$d" -name '*.jpg' | wc -l | tr -d ' ')" "$(find "$d" -name '*.mp4' | wc -l | tr -d ' ')"
             done
             [ "$found" = 1 ] || echo "  No motion photos yet."
         fi ;;
@@ -94,6 +117,6 @@ case "$cmd" in
         ok "Copied to $dest"
         open "$dest" 2>/dev/null || true ;;
     where) echo "$MOTION_DIR" ;;
-    -h|--help|help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h|--help|help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "Unknown: tx motion $cmd. See: tx motion help" ;;
 esac

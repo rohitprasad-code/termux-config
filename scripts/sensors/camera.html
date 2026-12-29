@@ -15,7 +15,7 @@
   h1 { font-size:1.25rem; margin:0; } h2 { font-size:1rem; margin:28px 0 8px; }
   .dim { color:var(--dim); font-size:.9rem; }
   #view { background:#000; color:#c5ccd3; border-radius:10px; aspect-ratio:16/9; display:flex; align-items:center; justify-content:center; overflow:hidden; text-align:center; }
-  #view img { width:100%; height:100%; object-fit:contain; } #view p { padding:16px; margin:0; }
+  #view img, #view video { width:100%; height:100%; object-fit:contain; } #view p { padding:16px; margin:0; }
   .bar { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
   button, input { font:inherit; min-height:44px; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); }
   button { cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
@@ -127,20 +127,34 @@ async function setTorch() {
   $("torch").disabled = false;
 }
 
+async function playClip(name, button) {
+  stopLive(); say(); button.disabled = true;
+  show(text("Loading the clip…")); $("view").scrollIntoView({ block: "center" });
+  try {
+    const url = URL.createObjectURL(await (await api("/motion/clip?name=" + encodeURIComponent(name))).blob());
+    const v = document.createElement("video");
+    v.controls = v.autoplay = v.muted = v.playsInline = true; v.src = url;
+    show(v); viewUrl = url;
+  } catch (e) { show(text("No clip.")); say(e.message); }
+  button.disabled = false;
+}
+
 const when = name => name.slice(0, 10) + " " + name.slice(11, 17).replace(/(..)(..)(..)/, "$1:$2:$3");
 
 async function loadMotion() {
-  const { photos } = await (await api("/motion?limit=24")).json();
+  const { photos, clips } = await (await api("/motion?limit=24")).json();
   $("none").hidden = photos.length > 0;
   $("none").textContent = "No motion photos yet. Turn on motion alerts with: tx motion start";
-  if (photos.join() === shown) return;
-  shown = photos.join();
+  if (photos.join() + clips.join() === shown) return;
+  shown = photos.join() + clips.join();
   for (const [name, url] of thumbs) if (!photos.includes(name)) { URL.revokeObjectURL(url); thumbs.delete(name); }
   $("grid").replaceChildren(...photos.map(name => {
     const b = document.createElement("button"), i = new Image(), s = document.createElement("span");
-    i.alt = "Motion at " + when(name); s.textContent = when(name);
+    const clip = name.replace(".jpg", ".mp4"), hasClip = clips.includes(clip);
+    i.alt = (hasClip ? "Play clip: motion at " : "Motion at ") + when(name); s.textContent = (hasClip ? "▶ " : "") + when(name);
     b.append(i, s);
     b.onclick = () => {
+      if (hasClip) return playClip(clip, b);
       if (!thumbs.has(name)) return;
       stopLive(); show(image(thumbs.get(name), i.alt)); $("view").scrollIntoView({ block: "center" });
     };

@@ -47,7 +47,8 @@ def capture(path, camera=0, timeout=30, lock_wait=60):
 
 
 def difference(a, b, size=(64, 48)):
-    """Percent of pixels that changed noticeably between two images (0-100).
+    """Percent of pixels that changed noticeably between two images (0-100),
+    given as paths or open files.
 
     Both are shrunk and blurred to grey thumbnails first, so sensor noise and
     small JPEG differences don't count; a pixel counts as changed when its

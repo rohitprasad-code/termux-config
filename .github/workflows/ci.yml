@@ -47,7 +47,7 @@ jobs:
             brew install bats-core
             python3 -m pip install -q --break-system-packages pillow || python3 -m pip install -q --user pillow
           else
-            sudo apt-get update -q && sudo apt-get install -yq bats python3-pil
+            sudo apt-get update -q && sudo apt-get install -yq bats python3-pil ffmpeg
           fi
           bats --version
           python3 -c 'import PIL; print("Pillow", PIL.__version__)'

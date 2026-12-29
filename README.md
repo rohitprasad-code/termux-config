@@ -256,6 +256,22 @@ Alerts anywhere: set `MOTION_WEBHOOK=https://ntfy.sh/<long-secret-topic>` and su
 to the topic in the ntfy app; each alert arrives with its photo. Tune `MOTION_THRESHOLD`
 (lower = more sensitive) and `MOTION_COOLDOWN`. Photos may play the shutter sound: use silent mode.
 
+**Record on motion**: with `--video`, each movement is also saved as an MP4 clip that starts
+3 seconds *before* it and ends 5 seconds after it stops (60s at most, then a new clip starts):
+
+```bash
+tx motion start --video               # on the phone; installs ffmpeg if needed
+tx motion start --photo               # back to photos only
+```
+
+It watches the IP Webcam app's video (set up as in "Live stream URL" below), so keep that
+app's server running; you can watch the live view at the same time. The app holds the camera,
+so `/photo` and timelapse usually won't work meanwhile. Clips are listed on the camera page and
+copied by `tx motion pull`. `MOTION_COOLDOWN` limits alerts, not clips. Change the lengths with
+`MOTION_CLIP_BEFORE`, `MOTION_CLIP_AFTER` and `MOTION_CLIP_MAX`. Photos and clips are deleted
+after `MOTION_KEEP_DAYS` (7), and oldest first above `MOTION_MAX_MB` (2000). Constant video
+warms the phone up and uses battery: lower the resolution in IP Webcam if it gets hot.
+
 **Timelapse**:
 
 ```bash
@@ -275,7 +291,7 @@ only reachable with your token: `http://<phone>:8765/stream?token=<token>`
 ### Camera page
 
 A web page on the phone with the live view, front and back photos, a torch button and the
-latest motion photos. `tx sensors url` prints its address:
+latest motion photos and clips. `tx sensors url` prints its address:
 
 ```
 http://<phone>:8765/camera

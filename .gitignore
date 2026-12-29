@@ -7,3 +7,6 @@
 # Ignore arbitrary output files
 output.txt
 *.log
+
+# Python bytecode
+__pycache__/
