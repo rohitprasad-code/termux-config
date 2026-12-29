@@ -272,6 +272,21 @@ to 8090 and start its server. `GET /stream` on the sensors API relays that video
 only reachable with your token: `http://<phone>:8765/stream?token=<token>`
 (`tx sensors url` prints it). Don't expose IP Webcam's own port; use the relay.
 
+### Camera page
+
+A web page on the phone with the live view, front and back photos, a torch button and the
+latest motion photos. `tx sensors url` prints its address:
+
+```
+http://<phone>:8765/camera
+```
+
+It asks for the token (`tx sensors token`) and forgets it when you close the tab. The live view
+needs the IP Webcam app (above); photos, torch and motion work without it. Buttons for anything
+not in `SENSORS_ALLOW` are hidden. If you set `SENSORS_ALLOW` yourself, add `motion` to see
+motion photos. After updating, run `tx sensors restart`. Use it over Wi-Fi or Tailscale, not a
+public tunnel: it's plain HTTP.
+
 ## Status page
 
 `tx status-page enable` publishes an uptime page for your apps: current state, uptime %

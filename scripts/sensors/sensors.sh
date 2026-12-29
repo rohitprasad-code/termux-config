@@ -37,8 +37,8 @@ write_service() {
         echo '#!/data/data/com.termux/files/usr/bin/sh'
         echo '# Managed by termux-config (tx sensors)'
         echo 'exec 2>&1'
-        printf 'export SENSORS_TOKEN_FILE=%q SENSORS_PORT=%q SENSORS_BIND=%q SENSORS_ALLOW=%q SENSORS_STREAM_URL=%q STATE_DIR=%q\n' \
-            "$TOKEN_FILE" "$SENSORS_PORT" "$SENSORS_BIND" "$SENSORS_ALLOW" "$SENSORS_STREAM_URL" "$STATE_DIR"
+        printf 'export SENSORS_TOKEN_FILE=%q SENSORS_PORT=%q SENSORS_BIND=%q SENSORS_ALLOW=%q SENSORS_STREAM_URL=%q MOTION_DIR=%q STATE_DIR=%q\n' \
+            "$TOKEN_FILE" "$SENSORS_PORT" "$SENSORS_BIND" "$SENSORS_ALLOW" "$SENSORS_STREAM_URL" "$MOTION_DIR" "$STATE_DIR"
         printf 'exec python %q\n' "$SERVER"
     } > "$sd/run"
     printf '#!/data/data/com.termux/files/usr/bin/sh\nexec svlogd -tt %q\n' "$LOG_DIR" > "$sd/log/run"
@@ -52,7 +52,7 @@ call_local() {
     [ -f "$TOKEN_FILE" ] || die "No token yet. Run: tx sensors start"
     ep="/${ep#/}"
     local method=POST
-    case "$ep" in /|/battery|/location|/photo|/sms|/health) method=GET ;; esac
+    case "$ep" in /|/battery|/location|/photo|/motion|/motion/photo|/sms|/health) method=GET ;; esac
     has curl || need_pkg curl
     local url="http://127.0.0.1:$SENSORS_PORT$ep" kv
     local args=(-sS -m 90 -H "Authorization: Bearer $(cat "$TOKEN_FILE")")
@@ -133,6 +133,9 @@ case "$cmd" in
         echo
         echo "Example (token: tx sensors token):"
         echo "  curl -H \"Authorization: Bearer \$TOKEN\" http://${ip:-127.0.0.1}:$SENSORS_PORT/battery"
+        echo
+        echo "Camera page (live view, photos, torch, recent motion; asks for the token):"
+        echo "  http://${ip:-127.0.0.1}:$SENSORS_PORT/camera"
         echo
         echo "Live video (IP Webcam app on port 8090), open in a browser or VLC:"
         echo "  http://${ip:-127.0.0.1}:$SENSORS_PORT/stream?token=\$TOKEN"

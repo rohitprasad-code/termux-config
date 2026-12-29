@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone camera</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f5f6f7; --card:#fff; --text:#16191d; --dim:#5b6570; --line:#d9dee3; --accent:#0b6bcb; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111417; --card:#1b1f24; --text:#e8ebee; --dim:#9aa5b1; --line:#30363d; --accent:#6cb2ff; --bad:#ff8a80; } }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,sans-serif; }
+  main { max-width:960px; margin:0 auto; padding:16px; }
+  header { display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  h1 { font-size:1.25rem; margin:0; } h2 { font-size:1rem; margin:28px 0 8px; }
+  .dim { color:var(--dim); font-size:.9rem; }
+  #view { background:#000; color:#c5ccd3; border-radius:10px; aspect-ratio:16/9; display:flex; align-items:center; justify-content:center; overflow:hidden; text-align:center; }
+  #view img { width:100%; height:100%; object-fit:contain; } #view p { padding:16px; margin:0; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+  button, input { font:inherit; min-height:44px; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); }
+  button { cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
+  button.main, button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  #msg { margin:0 0 12px; color:var(--bad); overflow-wrap:anywhere; }
+  #msg:empty { display:none; }
+  #grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  #grid button { padding:0; overflow:hidden; text-align:left; }
+  #grid img { display:block; width:100%; aspect-ratio:4/3; object-fit:cover; background:var(--line); }
+  #grid span { display:block; padding:6px 8px; font-size:.8rem; color:var(--dim); }
+  form { max-width:420px; } form input { width:100%; margin:6px 0 10px; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Phone camera</h1><span id="battery" class="dim"></span></header>
+  <p id="msg" role="status"></p>
+
+  <form id="login" hidden>
+    <label for="token">API token</label>
+    <input id="token" type="password" autocomplete="off" required>
+    <button class="main">Open</button>
+    <p class="dim">Get it with <code>tx sensors token</code>. It's kept until you close this tab.</p>
+  </form>
+
+  <div id="app" hidden>
+    <div id="view"><p>Start the live view or take a photo.</p></div>
+    <div class="bar">
+      <button id="live" class="main" aria-pressed="false">Start live view</button>
+      <button id="back">Photo: back</button>
+      <button id="front">Photo: front</button>
+      <button id="torch" aria-pressed="false">Torch on</button>
+      <button id="out">Sign out</button>
+    </div>
+    <section id="motion">
+      <h2>Recent motion</h2>
+      <p id="none" class="dim">Loading…</p>
+      <div id="grid"></div>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const KEY = "tx-camera-token";
+let token = sessionStorage.getItem(KEY) || "", on = {}, live = false, torch = false, timer = 0, shown = "", viewUrl = "";
+const thumbs = new Map();   // motion photo name -> blob URL
+
+const say = text => { $("msg").textContent = text || ""; };
+
+// Every call sends the token as a header; only the live view needs it in its address.
+async function api(path, options = {}) {
+  const r = await fetch(path, { ...options, headers: { "Content-Type": "application/json", Authorization: "Bearer " + token } });
+  if (r.ok) return r;
+  let error = "HTTP " + r.status;
+  try { error = (await r.json()).error || error; } catch (e) { /* not JSON */ }
+  if (r.status === 401) signOut("That token didn't work.");
+  throw new Error(error);
+}
+
+function show(node) {
+  $("view").replaceChildren(node);
+  if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = ""; }
+}
+function text(message) { const p = document.createElement("p"); p.textContent = message; return p; }
+function image(src, alt) { const i = new Image(); i.alt = alt; i.src = src; return i; }
+
+function stopLive(message) {
+  if (!live) return;
+  const img = $("view").querySelector("img");
+  if (img) { img.onerror = null; img.src = ""; }   // closes the connection, freeing the camera relay
+  live = false;
+  $("live").textContent = "Start live view"; $("live").setAttribute("aria-pressed", "false");
+  show(text(message || "Live view stopped."));
+}
+
+function startLive() {
+  say(); live = true;
+  $("live").textContent = "Stop live view"; $("live").setAttribute("aria-pressed", "true");
+  const img = image("/stream?token=" + encodeURIComponent(token), "Live view from the phone");
+  img.onerror = async () => {
+    stopLive("No live video.");
+    const stop = new AbortController();            // ask again only to learn the reason
+    try { await api("/stream", { signal: stop.signal }); say("The live view stopped. Try starting it again."); }
+    catch (e) { say(e.message); }
+    stop.abort();
+  };
+  show(img);
+}
+
+async function takePhoto(camera, button) {
+  stopLive(); say(); button.disabled = true;
+  show(text("Taking a photo…"));
+  try {
+    const url = URL.createObjectURL(await (await api("/photo?camera=" + camera)).blob());
+    show(image(url, "Photo just taken")); viewUrl = url;
+  } catch (e) { show(text("No photo.")); say(e.message); }
+  button.disabled = false;
+}
+
+async function setTorch() {
+  say(); $("torch").disabled = true;
+  try {
+    await api("/torch", { method: "POST", body: JSON.stringify({ on: !torch }) });
+    torch = !torch;
+    $("torch").textContent = torch ? "Torch off" : "Torch on"; $("torch").setAttribute("aria-pressed", String(torch));
+  } catch (e) { say(e.message); }
+  $("torch").disabled = false;
+}
+
+const when = name => name.slice(0, 10) + " " + name.slice(11, 17).replace(/(..)(..)(..)/, "$1:$2:$3");
+
+async function loadMotion() {
+  const { photos } = await (await api("/motion?limit=24")).json();
+  $("none").hidden = photos.length > 0;
+  $("none").textContent = "No motion photos yet. Turn on motion alerts with: tx motion start";
+  if (photos.join() === shown) return;
+  shown = photos.join();
+  for (const [name, url] of thumbs) if (!photos.includes(name)) { URL.revokeObjectURL(url); thumbs.delete(name); }
+  $("grid").replaceChildren(...photos.map(name => {
+    const b = document.createElement("button"), i = new Image(), s = document.createElement("span");
+    i.alt = "Motion at " + when(name); s.textContent = when(name);
+    b.append(i, s);
+    b.onclick = () => {
+      if (!thumbs.has(name)) return;
+      stopLive(); show(image(thumbs.get(name), i.alt)); $("view").scrollIntoView({ block: "center" });
+    };
+    if (thumbs.has(name)) i.src = thumbs.get(name); else b.dataset.name = name;
+    return b;
+  }));
+  for (const b of $("grid").querySelectorAll("[data-name]")) {   // one at a time: easy on the phone
+    if (!token) return;
+    const name = b.dataset.name;
+    try {
+      thumbs.set(name, URL.createObjectURL(await (await api("/motion/photo?name=" + encodeURIComponent(name))).blob()));
+      b.querySelector("img").src = thumbs.get(name);
+    } catch (e) { b.remove(); }   // deleted meanwhile
+  }
+}
+
+async function loadBattery() {
+  const b = await (await api("/battery")).json();
+  $("battery").textContent = "Battery " + b.percentage + "%" + (b.temperature ? ", " + Math.round(b.temperature) + " °C" : "");
+}
+
+async function refresh() {
+  clearTimeout(timer);
+  if (!document.hidden) {
+    if (on.battery) await loadBattery().catch(() => {});
+    if (on.motion) await loadMotion().catch(e => say(e.message));
+  }
+  if (token) timer = setTimeout(refresh, 30000);
+}
+
+function signOut(message) {
+  clearTimeout(timer); stopLive(); sessionStorage.removeItem(KEY); token = ""; shown = "";
+  for (const url of thumbs.values()) URL.revokeObjectURL(url);
+  thumbs.clear(); $("grid").replaceChildren(); $("battery").textContent = "";
+  show(text("Start the live view or take a photo."));
+  $("app").hidden = true; $("login").hidden = false; $("token").value = ""; $("token").focus();
+  say(typeof message === "string" ? message : "");
+}
+
+async function open() {
+  say("Connecting…");
+  let endpoints;
+  try { ({ endpoints } = await (await api("/")).json()); }
+  catch (e) { if (token) signOut("Can't connect: " + e.message); return; }
+  sessionStorage.setItem(KEY, token);
+  const enabled = path => endpoints[path] === "enabled";
+  on = { battery: enabled("GET /battery"), motion: enabled("GET /motion") };
+  $("live").hidden = !enabled("GET /stream");
+  $("back").hidden = $("front").hidden = !enabled("GET /photo");
+  $("torch").hidden = !enabled("POST /torch");
+  $("motion").hidden = !on.motion;
+  $("login").hidden = true; $("app").hidden = false; say();
+  refresh();
+}
+
+$("login").onsubmit = e => { e.preventDefault(); token = $("token").value.trim(); open(); };
+$("live").onclick = () => live ? stopLive() : startLive();
+$("back").onclick = e => takePhoto(0, e.currentTarget);
+$("front").onclick = e => takePhoto(1, e.currentTarget);
+$("torch").onclick = setTorch;
+$("out").onclick = signOut;
+document.addEventListener("visibilitychange", () => { if (!document.hidden && token && !$("app").hidden) refresh(); });
+if (token) open(); else signOut();
+</script>
+</body>
+</html>

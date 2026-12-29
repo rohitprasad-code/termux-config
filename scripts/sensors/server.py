@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """HTTP API for the phone's hardware, through Termux:API.
 
-Every request except GET /health needs:  Authorization: Bearer <token>
+Every request except GET /health and GET /camera needs:  Authorization: Bearer <token>
 (GET requests may pass ?token=<token> instead, for browsers, <img> and VLC.)
 Only endpoints listed in SENSORS_ALLOW are served (SMS is off unless you add it).
 
@@ -11,6 +11,9 @@ Only endpoints listed in SENSORS_ALLOW are served (SMS is off unless you add it)
   GET  /location         ?provider=network|gps|passive
   GET  /photo            ?camera=0 (back) | 1 (front)  -> image/jpeg
   GET  /stream           live video from the IP Webcam app (SENSORS_STREAM_URL), as MJPEG
+  GET  /camera           web page: live view, photos, torch, recent motion (asks for the token)
+  GET  /motion           ?limit=24   names of the newest motion-alert photos
+  GET  /motion/photo     ?name=YYYY-MM-DD/HHMMSS.jpg  -> image/jpeg
   POST /torch            {"on": true}
   POST /say              {"text": "hello"}
   POST /notify           {"title": "...", "text": "..."}
@@ -40,6 +43,8 @@ TIMEOUT = int(os.environ.get("SENSORS_TIMEOUT", "30"))
 BIND = os.environ.get("SENSORS_BIND", "0.0.0.0")
 PORT = int(os.environ.get("SENSORS_PORT", "8765"))
 STREAM_URL = os.environ.get("SENSORS_STREAM_URL", "http://127.0.0.1:8090/video")
+MOTION_DIR = os.environ.get("MOTION_DIR") or os.path.expanduser("~/motion")
+CAMERA_PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "camera.html")
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "camera"))
 import camlib  # noqa: E402  (shared camera lock with motion alerts and timelapse)
@@ -142,6 +147,40 @@ def photo(p):
     return ("image/jpeg", data)
 
 
+MOTION_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+MOTION_FILE = re.compile(r"[0-9]{6}\.jpg")
+
+
+def motion_list(p):
+    """Newest first. Names look like 2026-01-31/235959.jpg."""
+    limit = p_int(p, "limit", 24, 1, 200)
+    photos = []
+    try:
+        days = sorted(filter(MOTION_DAY.fullmatch, os.listdir(MOTION_DIR)), reverse=True)
+    except OSError:
+        days = []   # motion alerts never ran
+    for day in days:
+        try:
+            files = sorted(filter(MOTION_FILE.fullmatch, os.listdir(os.path.join(MOTION_DIR, day))), reverse=True)
+        except OSError:
+            continue
+        photos += [f"{day}/{f}" for f in files]
+        if len(photos) >= limit:
+            break
+    return {"photos": photos[:limit]}
+
+
+def motion_photo(p):
+    day, _, name = str(p.get("name", "")).partition("/")
+    if not (MOTION_DAY.fullmatch(day) and MOTION_FILE.fullmatch(name)):   # also keeps ../ out
+        raise ApiError(400, "name must look like 2026-01-31/235959.jpg (GET /motion lists them)")
+    try:
+        with open(os.path.join(MOTION_DIR, day, name), "rb") as f:
+            return ("image/jpeg", f.read())
+    except OSError:
+        raise ApiError(404, "no such motion photo")
+
+
 def torch(p):
     on = p_bool(p, "on")
     run(["termux-torch", "on" if on else "off"])
@@ -189,6 +228,8 @@ ROUTES = {
     ("GET", "/location"): ("location", location),
     ("GET", "/photo"): ("photo", photo),
     ("GET", "/stream"): ("stream", None),   # handled in Handler.stream
+    ("GET", "/motion"): ("motion", motion_list),
+    ("GET", "/motion/photo"): ("motion", motion_photo),
     ("POST", "/torch"): ("torch", torch),
     ("POST", "/say"): ("say", say),
     ("POST", "/notify"): ("notify", notify),
@@ -198,19 +239,29 @@ ROUTES = {
 }
 
 
+PAGE_HEADERS = (
+    ("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                                "img-src 'self' blob:; connect-src 'self'; form-action 'none'; "
+                                "base-uri 'none'; frame-ancestors 'none'"),
+    ("Referrer-Policy", "no-referrer"),
+)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "tx-sensors"
 
     def log_message(self, fmt, *args):  # to the service log, without query strings
         sys.stderr.write("%s %s %s\n" % (self.command, urlparse(self.path).path, args[1] if len(args) > 1 else ""))
 
-    def send(self, status, body, ctype="application/json"):
+    def send(self, status, body, ctype="application/json", headers=()):
         if not isinstance(body, bytes):
             body = (json.dumps(body, indent=2) + "\n").encode()
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for k, v in headers:
+            self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -251,6 +302,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/health" and self.command == "GET":
                 return self.send(200, b"ok\n", "text/plain")
+            if path == "/camera" and self.command == "GET":
+                # Just the page: it holds no data and asks for the token itself
+                with open(CAMERA_PAGE, "rb") as f:
+                    return self.send(200, f.read(), "text/html; charset=utf-8", PAGE_HEADERS)
             if not self.authorized(url.query):
                 time.sleep(1)  # slow down token guessing
                 raise ApiError(401, "missing or wrong token (Authorization: Bearer <token>)")

@@ -28,7 +28,7 @@ start_server() {   # $1 = SENSORS_ALLOW
     for _ in $(seq 1 30); do curl -fs "http://127.0.0.1:$SENSORS_PORT/health" >/dev/null && return 0; sleep 0.2; done
     cat "$BATS_TEST_TMPDIR/server.log"; return 1
 }
-teardown() { [ -n "${SERVER_PID:-}" ] && { kill "$SERVER_PID"; wait "$SERVER_PID"; } 2>/dev/null; true; }
+teardown() { [ -n "${UP_PID:-}" ] && kill "$UP_PID" 2>/dev/null; [ -n "${SERVER_PID:-}" ] && { kill "$SERVER_PID"; wait "$SERVER_PID"; } 2>/dev/null; true; }
 api() { curl -s -o "$BATS_TEST_TMPDIR/body" -w '%{http_code}' "$@"; }
 
 @test "sensors: health is open, everything else needs the right token" {
@@ -95,4 +95,45 @@ api() { curl -s -o "$BATS_TEST_TMPDIR/body" -w '%{http_code}' "$@"; }
     kill "$UP_PID"; wait "$UP_PID" 2>/dev/null || true
     [ "$(api "http://127.0.0.1:$SENSORS_PORT/stream?token=s3cret-token")" = 502 ]
     grep -q "IP Webcam" "$BATS_TEST_TMPDIR/body"
+}
+
+@test "sensors: camera page opens without a token but holds no data" {
+    start_server "photo"
+    [ "$(api -D "$BATS_TEST_TMPDIR/headers" "http://127.0.0.1:$SENSORS_PORT/camera")" = 200 ]
+    grep -qi 'content-type: text/html' "$BATS_TEST_TMPDIR/headers"
+    grep -qi "content-security-policy: default-src 'none'" "$BATS_TEST_TMPDIR/headers"
+    grep -q 'API token' "$BATS_TEST_TMPDIR/body"
+    ! grep -q s3cret "$BATS_TEST_TMPDIR/body"
+}
+
+@test "sensors: motion photos are listed newest first, only by valid name" {
+    export MOTION_DIR="$BATS_TEST_TMPDIR/motion"
+    mkdir -p "$MOTION_DIR/2026-01-01" "$MOTION_DIR/2026-01-02"
+    echo OLD > "$MOTION_DIR/2026-01-01/235959.jpg"
+    echo NEW > "$MOTION_DIR/2026-01-02/080000.jpg"
+    echo x > "$MOTION_DIR/2026-01-02/notes.txt"
+    start_server "motion"
+    auth='Authorization: Bearer s3cret-token'; base="http://127.0.0.1:$SENSORS_PORT"
+    [ "$(api "$base/motion")" = 401 ]
+    [ "$(api "$base/motion/photo?name=2026-01-02/080000.jpg")" = 401 ]
+    run "$ROOT/tx" sensors call motion
+    [ "$(echo "$output" | grep -o '2026[^"]*' | tr '\n' ' ')" = "2026-01-02/080000.jpg 2026-01-01/235959.jpg " ]
+    run "$ROOT/tx" sensors call motion limit=1
+    [[ "$output" != *"235959"* ]] || false
+    [ "$(api -H "$auth" "$base/motion/photo?name=2026-01-02/080000.jpg")" = 200 ]
+    grep -qx NEW "$BATS_TEST_TMPDIR/body"
+    [ "$(api -H "$auth" "$base/motion/photo?name=2026-01-02/../../token")" = 400 ]
+    [ "$(api -H "$auth" "$base/motion/photo?name=../token")" = 400 ]
+    [ "$(api -H "$auth" "$base/motion/photo?name=2026-01-02/111111.jpg")" = 404 ]
+}
+
+@test "sensors: motion photos need the motion permission; no folder means an empty list" {
+    export MOTION_DIR="$BATS_TEST_TMPDIR/none"
+    start_server "motion"
+    run "$ROOT/tx" sensors call motion
+    [[ "$output" == *'"photos": []'* ]] || false
+    kill "$SERVER_PID"; wait "$SERVER_PID" 2>/dev/null || true
+    start_server "photo"
+    run "$ROOT/tx" sensors call motion
+    [[ "$output" == *"disabled"*"motion"* ]] || false
 }
