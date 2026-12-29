@@ -35,6 +35,7 @@ echo
 info "Or add this to the Mac's ~/.ssh/config, then run: ssh $ALIAS"
 echo
 echo "$CONFIG"
+[ -n "$TS_IP" ] && echo "Tip: with Tailscale on the Mac too, 'tx connect' there saves both addresses under one name."
 echo
 if has termux-clipboard-set; then
     printf '%s\n' "$CONFIG" | termux-clipboard-set && ok "Config block copied to the Android clipboard"

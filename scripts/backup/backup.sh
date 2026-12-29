@@ -40,7 +40,7 @@ reach_phone() {
     warn "Can't reach '$BACKUP_HOST'. Looking for the phone on the network..."
     "$TX_ROOT/scripts/ssh/connect.sh" "$BACKUP_HOST" >/dev/null 2>&1 || true
     phone true 2>/dev/null && { ok "Found it again"; return 0; }
-    fail "Can't reach the phone ('$BACKUP_HOST'). Is Termux open and on the same Wi-Fi? Try: tx connect"
+    fail "Can't reach the phone ('$BACKUP_HOST'). Is Termux open, and is it on the same Wi-Fi or on Tailscale? Try: tx connect"
 }
 
 ensure_remote_rsync() {

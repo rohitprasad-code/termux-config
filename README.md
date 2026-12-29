@@ -81,7 +81,7 @@ tx doctor
 | `tx setup zsh` | install zsh, Oh My Zsh, Powerlevel10k, plugins; fix gitstatus | |
 | `tx setup dotfiles` | link zsh configs, install SSH options, create your config, put `tx` on PATH | |
 | `tx setup storage` | grant storage access, create `~/storage` links | |
-| `tx connect [alias] [user]` | **Mac**: if the phone's IP changed, find it on the network and update `~/.ssh/config` | alias `phone` |
+| `tx connect [alias] [user]` | **Mac**: if the phone's IP changed, find it on the network and update `~/.ssh/config`; saves its Tailscale address too | alias `phone` |
 | `tx ssh info [alias]` | start sshd, print connect command + config block (Wi-Fi and Tailscale) | alias `termux-<model>`, port 8022 |
 | `tx ssh trust <user@ip\|alias> [port]` | **Mac**: copy your key to the phone | port 8022; key `id_ed25519` → `id_rsa` → creates one |
 | `tx ssh keygen [type]` | create a key if missing, print + copy the public key | `ed25519` |
@@ -101,6 +101,20 @@ tx doctor
 | `tx update [--pull-only]` | pull the latest repo, then install anything new (finished steps are skipped) | |
 
 Services: `sv status <name>`, `sv restart <name>`, logs in `$PREFIX/var/log/sv/<name>/current`.
+
+### Access from anywhere
+
+1. Install [Tailscale](https://tailscale.com/download) on the phone and the Mac, signed in with the same account.
+2. At home, with Termux open, run `tx connect` on the Mac once.
+
+From then on `ssh phone` and every `tx` command that uses it go over Wi-Fi when the phone answers
+there, and over Tailscale otherwise (about a second slower to connect). VS Code Remote SSH follows
+too. The choice is a small marked block in `~/.ssh/config`, just above `Host phone`.
+
+- Not at home? `tx connect --tailscale 100.x.y.z` saves the address shown in the Tailscale app.
+- `tx connect --no-tailscale` removes the block.
+- Web pages don't use the SSH config: away from home, open `http://100.x.y.z:<port>`.
+- `tx camera` and `tx headless` use Wireless debugging, so use them on the same Wi-Fi.
 
 ### Self-test
 

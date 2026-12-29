@@ -183,6 +183,50 @@ ssh_config_set_hostname() {
     ' "$1"
 }
 
+# Prints the HostName written in <alias>'s own Host block (not what ssh would pick).
+ssh_config_get_hostname() {
+    awk -v alias="$2" '
+        tolower($1) == "host" { inblock = 0; for (i = 2; i <= NF; i++) if ($i == alias) inblock = 1; next }
+        tolower($1) == "match" { inblock = 0 }
+        inblock && tolower($1) == "hostname" { print $2; exit }
+    ' "$1"
+}
+
+# The Tailscale address saved for <alias> by ssh_config_set_away, if any.
+ssh_config_get_away() {
+    awk -v start="# >>> termux-config: $2 away from home >>>" -v end="# <<< termux-config: $2 away from home <<<" '
+        $0 == start { on = 1; next }
+        $0 == end { exit }
+        on && tolower($1) == "hostname" { print $2; exit }
+    ' "$1"
+}
+
+# Prints the ssh config with a managed block that sends <alias> to its Tailscale
+# address whenever the Wi-Fi address doesn't answer. It goes right before the Host
+# block, because ssh uses the first HostName it finds. Without <ts-ip> the block is removed.
+# Usage: ssh_config_set_away <file> <alias> <wifi-ip> <port> [ts-ip]  > newfile
+ssh_config_set_away() {
+    awk -v alias="$2" -v wifi="$3" -v port="$4" -v ts="${5:-}" \
+        -v start="# >>> termux-config: $2 away from home >>>" -v end="# <<< termux-config: $2 away from home <<<" '
+        $0 == start { skip = 1; next }
+        $0 == end && skip { skip = 0; next }
+        skip { next }
+        tolower($1) == "host" && ts != "" && !done {
+            for (i = 2; i <= NF; i++) if ($i == alias) done = 1
+            if (done) {
+                print start
+                print "Match originalhost " alias " exec \"if nc -z -G 1 " wifi " " port " >/dev/null 2>&1; then exit 1; else exit 0; fi\""
+                print "    HostName " ts
+                print end
+            }
+        }
+        { print }
+    ' "$1"
+}
+
+# Tailscale gives out 100.64.0.0 - 100.127.255.255 (some mobile networks do too).
+is_tailscale_ip() { [[ "$1" =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; }
+
 default_host_alias() {
     if [ -n "$HOST_ALIAS" ]; then echo "$HOST_ALIAS"; return; fi
     local model; model=$(getprop ro.product.model 2>/dev/null | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9-')
@@ -199,7 +243,7 @@ phone_reach() {
     warn "Can't reach '$PHONE_HOST'. Looking for the phone on the network..."
     "$TX_ROOT/scripts/ssh/connect.sh" "$PHONE_HOST" >/dev/null 2>&1 || true
     phone_run true 2>/dev/null && { ok "Found it again"; return 0; }
-    die "Can't reach the phone ('$PHONE_HOST'). Is Termux open and on the same Wi-Fi? Try: tx connect"
+    die "Can't reach the phone ('$PHONE_HOST'). Is Termux open, and is it on the same Wi-Fi or on Tailscale? Try: tx connect"
 }
 
 # ---------- app health checks (tx app, watchdog, dash) ----------
