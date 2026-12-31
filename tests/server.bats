@@ -54,6 +54,11 @@ meta() { sed -n "s/^$2=//p" "$APPS_DIR/$1/.tx-app"; }
     [ "$(meta web CMD)" = "sleep 100" ]
 }
 
+@test "app deploy: never reuses the port of an app that isn't listening" {
+    for n in one two three; do "$ROOT/tx" app deploy "$SRC" $n --cmd 'sleep 100' >/dev/null; done
+    [ "$(for n in one two three; do meta $n PORT; done | sort -u | wc -l)" -eq 3 ]
+}
+
 @test "app deploy: detects the start command" {
     printf 'web: gunicorn app:app\n' > "$SRC/Procfile"; echo x > "$SRC/app.py"
     "$ROOT/tx" app deploy "$SRC" proc >/dev/null

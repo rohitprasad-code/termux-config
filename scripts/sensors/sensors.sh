@@ -111,6 +111,12 @@ case "$cmd" in
         require_termux
         [ -d "$SVDIR/$SVC" ] || die "Not set up yet. Run: tx sensors start"
         write_service; sv restart "$SVC" >/dev/null && ok "Restarted (enabled: $SENSORS_ALLOW)" ;;
+    rebind)     # after SENSORS_BIND changes (tx lockdown): keeps a stopped service stopped
+        [ -d "$SVDIR/$SVC" ] || exit 0
+        write_service
+        if [ "$(sv status "$SVC" 2>/dev/null | cut -d: -f1)" = run ]; then sv restart "$SVC" >/dev/null || die "The sensors API didn't restart"; fi
+        ok "Sensors API: $([ "$SENSORS_BIND" = 127.0.0.1 ] && echo private || echo "open to the Wi-Fi")" ;;
+    port) echo "$SENSORS_PORT" ;;
     status)
         if ! is_termux; then phone_reach; exec ssh -o ConnectTimeout=8 "$PHONE_HOST" "tx sensors status"; fi
         st=$(sv status "$SVC" 2>/dev/null | cut -d: -f1)
@@ -128,6 +134,7 @@ case "$cmd" in
     url)
         if ! is_termux; then phone_reach; exec ssh -o ConnectTimeout=8 "$PHONE_HOST" "tx sensors url"; fi
         ip=$(local_ip); ts=$(tailscale_ip)
+        if [ "$SENSORS_BIND" = 127.0.0.1 ]; then ip=""; ts=""; echo "Private to the phone. Camera page from the Mac: tx open camera"; fi
         echo "From an app on the phone:  http://127.0.0.1:$SENSORS_PORT"
         [ -n "$ip" ] && echo "From your Wi-Fi:           http://$ip:$SENSORS_PORT"
         [ -n "$ts" ] && echo "From anywhere (Tailscale): http://$ts:$SENSORS_PORT"

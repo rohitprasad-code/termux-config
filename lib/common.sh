@@ -22,7 +22,7 @@ die()  { echo "${C_R}✗ $*${C_N}" >&2; exit 1; }
 _TX_VARS="SSH_PORT SSH_KEY_TYPE HOST_ALIAS IDENTITY_FILE HTTP_PORT PORT_SEARCH_RANGE
 SERVICES EXTRA_PACKAGES BATTERY_WARN_TEMP BACKUP_DIR STATE_DIR
 BACKUP_HOST BACKUP_DEST BACKUP_KEEP BACKUP_TIME BACKUP_PATHS BACKUP_EXCLUDE
-PHONE_HOST PUSH_EXCLUDE APPS_DIR APP_PORT_START WATCHDOG_INTERVAL HEALTH_FAILS HEALTH_GRACE ADB_TARGET
+PHONE_HOST PUSH_EXCLUDE APPS_DIR APP_PORT_START APP_BIND WATCHDOG_INTERVAL HEALTH_FAILS HEALTH_GRACE ADB_TARGET
 SENSORS_PORT SENSORS_BIND SENSORS_ALLOW SENSORS_STREAM_URL
 MOTION_INTERVAL MOTION_THRESHOLD MOTION_CAMERA MOTION_COOLDOWN MOTION_DIR MOTION_KEEP_DAYS MOTION_WEBHOOK MOTION_MAX_MB
 MOTION_VIDEO MOTION_CLIP_BEFORE MOTION_CLIP_AFTER MOTION_CLIP_MAX STATUS_APP STATUS_TITLE STATUS_DAYS STATUS_APPS HEADLESS_DISABLE_APPS"
@@ -139,6 +139,13 @@ private_port() {
 }
 
 # ---------- sshd settings ----------
+# The login methods a running sshd offers, e.g. "publickey,password"; empty if it doesn't answer.
+ssh_login_methods() {
+    ssh -F /dev/null -o PreferredAuthentications=none -o PubkeyAuthentication=no -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p "$2" "tx-check@$1" true 2>&1 </dev/null \
+        | sed -n 's/.*Permission denied (\(.*\)).*/\1/p' | tail -1
+}
+
 # Prints sshd_config with key-only login set at the very top. sshd uses the first
 # value it finds, so this also wins over included files.
 sshd_key_only() {

@@ -29,6 +29,10 @@ SSH
   ssh keygen [ed25519|rsa]   create a key if missing and print the public key
   ssh harden [--undo]        (phone) key-only login
 
+Security
+  lockdown [--check|--undo]  key-only SSH, apps and sensors private; lists what's still open
+                             (phone, or from the Mac)
+
 Server (phone)
   server setup               auto-restarting services, start on boot, wake lock
   server status              health dashboard
@@ -39,10 +43,12 @@ Apps (phone): your own servers, auto-restarting, on boot, own port and logs
   app list | logs <name> [-f] | start|stop|restart <name>
   app update <name>          git pull, rebuild, restart
   app rm <name> [--purge]
+  app share|private <name>   open one app to your Wi-Fi / keep it on the phone
 
 From the Mac
   push [dir] [name] [--port N] [--cmd "..."] [--watch]
                              send a project to the phone and run it as an app (--watch: live reload)
+  open camera|<app>|<port>   open a page from the phone through SSH (works after lockdown)
   dash [--once] [seconds]    live dashboard of the phone (q to quit)
   camera [back|front] [--record f.mp4] [--no-view] [--size N] [--fps N] [--list]
                              live camera video on the Mac (scrcpy over Wireless debugging)
@@ -111,6 +117,9 @@ case "$cmd:$sub" in
     ssh:trust)  run ssh/trust.sh "$@" ;;
     ssh:keygen) run ssh/keygen.sh "$@" ;;
     ssh:harden) run ssh/harden.sh "$@" ;;
+
+    lockdown:*) run security/lockdown.sh ${sub:+"$sub"} "$@" ;;
+    open:*)     run remote/open.sh ${sub:+"$sub"} "$@" ;;
 
     server:setup)  run server/setup.sh "$@" ;;
     server:status) run server/status.sh "$@" ;;

@@ -42,10 +42,7 @@ case "${1:-url}" in
         ok "Status page removed (uptime history kept in $UPTIME_DIR)" ;;
     url)
         [ -f "$DIR/.tx-app" ] || die "Not enabled. Run: tx status-page enable"
-        p=$(port); ip=$(local_ip)
-        echo "  Local:  http://localhost:$p"
-        [ -n "$ip" ] && echo "  Wi-Fi:  http://$ip:$p"
-        echo "  Public: tx tunnel quick $p" ;;
+        exec bash "$TX_ROOT/scripts/server/app.sh" url "$STATUS_APP" ;;
     -h|--help|help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "Usage: tx status-page enable|build|disable|url" ;;
 esac

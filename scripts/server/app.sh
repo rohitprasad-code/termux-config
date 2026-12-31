@@ -54,7 +54,7 @@ detect_cmd() {
     fi
     if [ -f "$d/go.mod" ]; then echo "./app"; return; fi
     if [ -f "$d/requirements.txt" ] || [ -f "$d/pyproject.toml" ] || ls "$d"/*.py >/dev/null 2>&1; then
-        [ -f "$d/manage.py" ] && { echo 'python manage.py runserver 0.0.0.0:$PORT'; return; }
+        [ -f "$d/manage.py" ] && { echo 'python manage.py runserver $HOST:$PORT'; return; }
         for f in app.py main.py server.py; do
             [ -f "$d/$f" ] && { echo "python $f"; return; }
         done
@@ -111,17 +111,29 @@ ensure_cmd() {
 
 meta_get() { sed -n "s/^$2=//p" "$(app_dir "$1")/$META" 2>/dev/null | head -1; }
 
+# The address an app listens on: its own setting (tx app share/private), else APP_BIND.
+bind_of() {
+    case "$(meta_get "$1" BIND)" in wifi) echo 0.0.0.0 ;; private) echo 127.0.0.1 ;; *) echo "$APP_BIND" ;; esac
+}
+
 # Writes the runit service. The command runs via sh so pipes and $PORT work.
 write_service() {
     local name="$1" dir="$2" port="$3" cmd="$4" svc; svc=$(svc_name "$name")
     local sd="$SVDIR/$svc" ld="$LOG_ROOT/$svc"
     mkdir -p "$sd/log" "$ld"
+    # Servers that ignore $HOST but have an option for it
+    # shellcheck disable=SC2016
+    cmd="${cmd//runserver 0.0.0.0:/runserver \$HOST:}"
+    if [[ "$cmd" == *"-m http.server"* && "$cmd" != *--bind* && "$cmd" != *" -b "* ]]; then
+        # shellcheck disable=SC2016
+        cmd="${cmd/-m http.server/-m http.server --bind \$HOST}"
+    fi
     {
         echo '#!/data/data/com.termux/files/usr/bin/sh'
         echo '# Managed by termux-config (tx app)'
         echo 'exec 2>&1'
         printf 'cd %q || exit 1\n' "$dir"
-        echo "export PORT=$port HOST=0.0.0.0 NODE_ENV=production"
+        echo "export PORT=$port HOST=$(bind_of "$name") NODE_ENV=production"
         # shellcheck disable=SC2016
         echo '[ -f .env ] && set -a && . ./.env && set +a'
         # shellcheck disable=SC2016
@@ -144,8 +156,13 @@ wait_running() {
 }
 
 print_urls() {
-    local port="$1" ip ts
+    local name="$1" port="$2" ip ts
     echo "  Local:     http://localhost:$port"
+    if [ "$(bind_of "$name")" = 127.0.0.1 ]; then
+        echo "  Private:   from the Mac: tx open $name   (open it to your Wi-Fi: tx app share $name)"
+        echo "  Public:    tx tunnel quick $port"
+        return
+    fi
     ip=$(local_ip);     [ -n "$ip" ] && echo "  Wi-Fi:     http://$ip:$port"
     ts=$(tailscale_ip); [ -n "$ts" ] && echo "  Tailscale: http://$ts:$port"
     echo "  Public:    tx tunnel quick $port"
@@ -190,7 +207,10 @@ cmd_deploy() {
         [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1024 ] || die "Port must be a number >= 1024"
         if port_in_use "$port" && [ "$(svc_state "$name")" != "run" ]; then die "Port $port is busy. Omit --port to pick a free one."; fi
     else
-        port=$(free_port "$APP_PORT_START")
+        # Skip ports of apps that are stopped or still starting, too
+        port="$APP_PORT_START"
+        while port=$(free_port "$port") && grep -qsx "PORT=$port" "$APPS_DIR"/*/"$META"; do port=$((port + 1)); done
+        [ -n "$port" ] || exit 1
     fi
 
     [ -n "$cmd" ] || cmd=$(meta_get "$name" CMD)
@@ -211,14 +231,15 @@ cmd_deploy() {
     # "-" = not given: keep the earlier setting (default: check the port answers)
     [ "$health" = "-" ] && health=$(meta_get "$name" HEALTH)
     valid_health "$health"
-    printf 'SRC=%s\nPORT=%s\nCMD=%s\nHEALTH=%s\n' "$src" "$port" "$cmd" "$health" > "$dir/$META"
+    local bind; bind=$(meta_get "$name" BIND)
+    printf 'SRC=%s\nPORT=%s\nCMD=%s\nHEALTH=%s\nBIND=%s\n' "$src" "$port" "$cmd" "$health" "$bind" > "$dir/$META"
     write_service "$name" "$dir" "$port" "$cmd"
     sv restart "$(svc_name "$name")" >/dev/null 2>&1 || true
 
     if wait_running "$name"; then ok "$name running on port $port"
     else warn "$name isn't running yet. Check: tx app logs $name"; fi
     echo "  Command:   $cmd"
-    print_urls "$port"
+    print_urls "$name" "$port"
 }
 
 valid_health() {
@@ -236,6 +257,15 @@ cmd_list() {
             "$(app_health_status "$name")" "$(meta_get "$name" CMD)"
     done
     [ "$found" = 1 ] || echo "  No apps yet. Deploy one: tx app deploy <git-url|folder>"
+}
+
+# Rewrites an app's service with its current address; restarts it only if it's running.
+rebind_app() {
+    local name="$1"
+    [ -d "$SVDIR/$(svc_name "$name")" ] || return 0
+    write_service "$name" "$(app_dir "$name")" "$(meta_get "$name" PORT)" "$(meta_get "$name" CMD)"
+    [ "$(svc_state "$name")" = run ] || return 0
+    sv restart "$(svc_name "$name")" >/dev/null || { warn "$name didn't restart. Check: tx app logs $name"; return 1; }
 }
 
 existing() {
@@ -262,6 +292,23 @@ case "$cmd" in
             grep -v '^HEALTH=' "$f" > "$f.tmp"; echo "HEALTH=$2" >> "$f.tmp"; mv "$f.tmp" "$f"
             ok "$1 health check: ${2:-port answers}"
         fi ;;
+    port) existing "${1:-}"; meta_get "$1" PORT ;;
+    url)  existing "${1:-}"; print_urls "$1" "$(meta_get "$1" PORT)" ;;
+    share|private)
+        existing "${1:-}"; need_svc
+        f="$(app_dir "$1")/$META"; b=private; [ "$cmd" = share ] && b=wifi
+        grep -v '^BIND=' "$f" > "$f.tmp"; echo "BIND=$b" >> "$f.tmp"; mv "$f.tmp" "$f"
+        rebind_app "$1" || exit 1
+        if [ "$b" = wifi ]; then ok "$1 is open to your Wi-Fi and Tailscale"; else ok "$1 is private to the phone"; fi
+        print_urls "$1" "$(meta_get "$1" PORT)" ;;
+    rebind)     # after APP_BIND changes (tx lockdown)
+        rc=0
+        for d in "$APPS_DIR"/*/; do
+            [ -f "$d$META" ] || continue
+            n=$(basename "$d")
+            if rebind_app "$n"; then ok "$n: $([ "$(bind_of "$n")" = 127.0.0.1 ] && echo private || echo "open to the Wi-Fi")"; else rc=1; fi
+        done
+        exit $rc ;;
     dir) n="${1:-}"; [ -n "$n" ] || die "Usage: tx app dir <name>"; valid_name "$n"; app_dir "$n" ;;
     logs)
         existing "${1:-}"; f="$LOG_ROOT/$(svc_name "$1")/current"

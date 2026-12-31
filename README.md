@@ -89,6 +89,9 @@ tx doctor
 | `tx server setup` | auto-restarting services, start on boot, wake lock | services `sshd crond` |
 | `tx server status` | dashboard: IPs, battery, RAM/disk, services, ports, running tasks | |
 | `tx server serve [dir] [port]` | share a folder over HTTP | `~/storage/shared/Download`; first free port from 8080 |
+| `tx lockdown [--check]` / `--undo` | key-only SSH, apps and sensors private, list what's still open (also from the Mac) | |
+| `tx app share <name>` / `private <name>` | open one app to your Wi-Fi / keep it on the phone | follows `APP_BIND` |
+| `tx open camera\|<app>\|<port>` (Mac) | open a page from the phone in the browser, through SSH | |
 | `tx tunnel quick [port]` | temporary public `trycloudflare.com` URL | port 8080 |
 | `tx tunnel install <TOKEN> [name]` | permanent Cloudflare Tunnel as a service | name `main` |
 | `tx tunnel remove [name]` / `list` / `tailscale` | manage tunnels / Tailscale guide | |
@@ -329,6 +332,22 @@ motion photos. After updating, run `tx sensors restart`. Use it over Wi-Fi or Ta
 public tunnel: it's plain HTTP.
 
 ## Security
+
+**Lock it down** with one command, on the phone or the Mac, once key login works:
+
+```bash
+tx lockdown            # apply and check
+tx lockdown --check    # only list what's open
+tx lockdown --undo     # apps and sensors back on the Wi-Fi (SSH stays key-only)
+```
+
+It turns off SSH passwords and makes your apps and the sensors API listen only on the phone itself. Then it
+tries every port on the phone's own network address and lists what still answers, including other Android apps.
+Open private pages from the Mac with `tx open camera` or `tx open <app>`; they travel through SSH, encrypted.
+To let other devices use one app, run `tx app share <name>`. Public tunnels keep working for private apps.
+
+- **Apps must listen on `$HOST`.** `tx` sets it (and handles `http.server` and Django itself), but an app that hard-codes `0.0.0.0` stays open. The check tells you which.
+- **IP Webcam** can't be made private from here: set a login, and stop its server when you don't need it.
 
 - **SSH:** run `tx ssh harden` once key login works. It asks sshd what it will really do, and undoes itself if passwords would still be accepted.
 - **Wi-Fi:** your apps, `tx server serve` and the sensors API are plain HTTP, reachable by everyone on the same Wi-Fi. Only the camera page and API ask for a token. On shared Wi-Fi, use Tailscale.
