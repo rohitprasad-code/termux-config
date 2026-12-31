@@ -42,7 +42,7 @@ write_service() {
         printf 'exec python %q\n' "$SERVER"
     } > "$sd/run"
     printf '#!/data/data/com.termux/files/usr/bin/sh\nexec svlogd -tt %q\n' "$LOG_DIR" > "$sd/log/run"
-    chmod +x "$sd/run" "$sd/log/run"
+    chmod 700 "$sd/run"; chmod +x "$sd/log/run"      # run can hold the camera login
 }
 
 # Builds a curl call for an endpoint. GET for reads, POST (JSON) for actions.
@@ -98,6 +98,7 @@ case "$cmd" in
         sleep 2
         if curl -fsS -m 3 "http://127.0.0.1:$SENSORS_PORT/health" >/dev/null 2>&1; then ok "Sensors API running on port $SENSORS_PORT"
         else warn "Not answering yet. Logs: tail $LOG_DIR/current"; fi
+        warn_open_camera
         echo "  Enabled: $SENSORS_ALLOW"
         echo "  Next:    tx sensors url"
         echo "  The Termux:API app must be installed, and Android will ask for camera/location/SMS"

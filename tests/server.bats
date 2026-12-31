@@ -67,6 +67,13 @@ meta() { sed -n "s/^$2=//p" "$APPS_DIR/$1/.tx-app"; }
     s3="$BATS_TEST_TMPDIR/My_Py"; mkdir -p "$s3"; echo x > "$s3/main.py"
     "$ROOT/tx" app deploy "$s3" >/dev/null
     [ "$(meta my-py CMD)" = "python main.py" ]
+
+    s4="$BATS_TEST_TMPDIR/site"; mkdir -p "$s4"; echo x > "$s4/index.html"
+    run "$ROOT/tx" app deploy "$s4"
+    [ "$(meta site CMD)" = "python $ROOT/scripts/server/static.py" ]
+    [[ "$output" != *"hidden files"* ]] || false
+    run "$ROOT/tx" app deploy "$s4" old --cmd 'python -m http.server $PORT'
+    [[ "$output" == *"hidden files"* ]] || false
 }
 
 @test "app deploy: unknown app type asks for --cmd" {

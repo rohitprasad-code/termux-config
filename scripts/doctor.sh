@@ -51,7 +51,7 @@ info "Optional"
 [ -d "$HOME/storage/shared" ] && pass "storage access" || maybe "storage access" "tx setup storage"
 [ -n "$(tailscale_ip)" ] && pass "Tailscale connected" || maybe "Tailscale" "remote SSH from anywhere: tx tunnel tailscale"
 has cloudflared && pass "cloudflared" || maybe "cloudflared" "public web URLs: tx tunnel quick"
-grep -qE '^PasswordAuthentication no' "$PREFIX/etc/ssh/sshd_config" 2>/dev/null \
+sshd_refuses_passwords "$PREFIX/etc/ssh/sshd_config" \
     && pass "password login disabled" || maybe "password login still on" "tx ssh harden (after key login works)"
 
 echo

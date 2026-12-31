@@ -52,6 +52,9 @@ inode() { ls -i "$1" | awk '{print $1}'; }
     [ ! -e "$snap/home/.termux/.cache" ]           # excluded by BACKUP_EXCLUDE
     grep -q "^paths=home/.ssh home/.termux usr/etc/ssh" "$snap/MANIFEST"
     grep -q "tx pkg backup" "$BATS_TEST_TMPDIR/tx-calls"   # package list refreshed first
+    # keys inside: only this user may look
+    [ "$(ls -ld "$BACKUP_DEST" | cut -c1-10)" = drwx------ ]
+    [ "$(ls -ldL "$snap" | cut -c1-10)" = drwx------ ]
     ! ls "$BACKUP_DEST"/*.partial 2>/dev/null
 }
 

@@ -17,6 +17,7 @@
 #
 # The start command is found automatically, in this order:
 #   --cmd, a Procfile "web:" line, package.json (npm start), go.mod (built binary),
+#   a folder with index.html (served as a static site, without hidden files),
 #   any .py app (Python is installed if missing) with app.py, main.py, server.py or manage.py.
 # Apps read their port from $PORT (also passed as --port to Python/Go defaults).
 
@@ -58,6 +59,7 @@ detect_cmd() {
             [ -f "$d/$f" ] && { echo "python $f"; return; }
         done
     fi
+    if [ -f "$d/index.html" ]; then printf 'python %q\n' "$TX_ROOT/scripts/server/static.py"; return; fi
 }
 
 # Installs dependencies / builds. Python deps go into a venv inside the app.
@@ -194,6 +196,12 @@ cmd_deploy() {
     [ -n "$cmd" ] || cmd=$(meta_get "$name" CMD)
     [ -n "$cmd" ] || cmd=$(detect_cmd "$dir")
     [ -n "$cmd" ] || die "Couldn't tell how to start this app. Pass --cmd \"your start command\" (it gets \$PORT)."
+
+    # http.server hands out every file in the app folder, including .env
+    if [[ "$cmd" == *http.server* && "$cmd" != *--directory* && "$cmd" != *"-d "* ]]; then
+        warn "python -m http.server also serves hidden files like .env. For a static site, use:"
+        echo "    --cmd 'python $TX_ROOT/scripts/server/static.py'" >&2
+    fi
 
     if [ -z "${TX_APP_SKIP_BUILD:-}" ]; then
         build_app "$dir"

@@ -24,9 +24,14 @@ usage() { sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 case "${1:-}" in
     quick)
+        PORT="${2:-$HTTP_PORT}"
+        [[ "$PORT" =~ ^[0-9]+$ ]] || die "Port must be a number"
+        PORT=$((10#$PORT))
+        if what=$(private_port "$PORT"); then
+            die "Port $PORT is $what. It won't be put on the public internet; from away, use Tailscale (tx tunnel tailscale)."
+        fi
         require_termux
         need_pkg cloudflared
-        PORT="${2:-$HTTP_PORT}"
         if ! port_in_use "$PORT"; then
             warn "Nothing is listening on port $PORT yet. Start your app first (e.g. tx server serve)."
         fi

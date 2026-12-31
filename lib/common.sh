@@ -111,6 +111,50 @@ tailscale_ip() {
     has ip && ip -4 addr 2>/dev/null | awk '/inet 100\./{print $2}' | cut -d/ -f1 | head -n1
 }
 
+# http://user:pass@host/x -> http://host/x, for showing a URL without its login
+hide_login() { echo "$1" | sed -E 's|^([a-z]+://)[^/]*@|\1|'; }
+
+# The port in a URL (80 if it has none)
+url_port() {
+    local hostport; hostport=$(hide_login "$1" | sed -E 's|^[a-z]+://||; s|[/?].*||')
+    case "$hostport" in *:*) echo "${hostport##*:}" ;; *) echo 80 ;; esac
+}
+
+# Warns when the camera app's video opens without a login: it listens on the whole
+# Wi-Fi, so anyone there could watch without the API token.
+warn_open_camera() {
+    local code; has curl || return 0
+    code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' "$(hide_login "$SENSORS_STREAM_URL")" 2>/dev/null)
+    [ "$code" = 200 ] || return 0
+    warn "The camera app's video has no login, so anyone on this Wi-Fi can watch it at port $(url_port "$SENSORS_STREAM_URL")."
+    echo "    Set a login in IP Webcam, then in $TX_USER_CONFIG:" >&2
+    echo "    SENSORS_STREAM_URL=\"http://user:password@127.0.0.1:$(url_port "$SENSORS_STREAM_URL")/video\"" >&2
+}
+
+# Prints why <port> must never go on a public tunnel; fails if it's fine to share.
+private_port() {
+    if [ "$1" = "$SENSORS_PORT" ]; then echo "the camera page and sensors API"
+    elif [ "$1" = "$(url_port "$SENSORS_STREAM_URL")" ]; then echo "the camera app's video"
+    else return 1; fi
+}
+
+# ---------- sshd settings ----------
+# Prints sshd_config with key-only login set at the very top. sshd uses the first
+# value it finds, so this also wins over included files.
+sshd_key_only() {
+    echo "# >>> termux-config: key-only login >>>"
+    printf '%s\n' "PasswordAuthentication no" "KbdInteractiveAuthentication no" "PubkeyAuthentication yes" "PermitEmptyPasswords no"
+    echo "# <<< termux-config: key-only login <<<"
+    awk '/^# >>> termux-config: key-only login >>>$/ { skip = 1 } !skip { print }
+         /^# <<< termux-config: key-only login <<<$/ { skip = 0 }' "$1"
+}
+
+# True if sshd, reading <file> and everything it includes, really refuses passwords.
+sshd_refuses_passwords() {
+    local eff; eff=$("$(command -v sshd)" -T -f "$1" 2>/dev/null) || return 1
+    echo "$eff" | grep -qix 'passwordauthentication no' && echo "$eff" | grep -qix 'kbdinteractiveauthentication no'
+}
+
 # ---------- services ----------
 SVDIR="${SVDIR:-${PREFIX:-}/var/service}"
 export SVDIR

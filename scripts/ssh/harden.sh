@@ -40,16 +40,21 @@ set_option() {
     fi
 }
 
-set_option PasswordAuthentication no
-set_option KbdInteractiveAuthentication no
-set_option PubkeyAuthentication yes
-set_option PermitEmptyPasswords no
-set_option Port "$SSH_PORT"
-
-if ! sshd -t -f "$SSHD_CONFIG"; then
+restore() {
     # shellcheck disable=SC2086
     cp "$(ls -1t $BACKUP_GLOB | head -n1)" "$SSHD_CONFIG"
-    die "New config failed validation; restored the backup."
+    die "$1 Restored the backup; nothing changed."
+}
+
+set_option Port "$SSH_PORT"
+sshd_key_only "$SSHD_CONFIG" > "$SSHD_CONFIG.tmp" && cat "$SSHD_CONFIG.tmp" > "$SSHD_CONFIG"
+rm -f "$SSHD_CONFIG.tmp"
+
+sshd -t -f "$SSHD_CONFIG" || restore "The new config isn't valid."
+# Ask sshd what it will really do, instead of trusting the file
+sshd_refuses_passwords "$SSHD_CONFIG" || restore "sshd would still accept passwords."
+if grep -qiE '^[[:space:]]*Match[[:space:]]' "$SSHD_CONFIG" "$PREFIX"/etc/ssh/sshd_config.d/*.conf 2>/dev/null; then
+    warn "Your sshd config has Match blocks, which can turn passwords back on for some logins. Check them."
 fi
 
 restart_sshd

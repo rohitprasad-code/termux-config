@@ -34,7 +34,6 @@ import sys
 import tempfile
 import time
 import urllib.error
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -261,6 +260,7 @@ PAGE_HEADERS = (
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "tx-sensors"
+    timeout = 30   # drop connections that go quiet, so they can't pile up
 
     def log_message(self, fmt, *args):  # to the service log, without query strings
         sys.stderr.write("%s %s %s\n" % (self.command, urlparse(self.path).path, args[1] if len(args) > 1 else ""))
@@ -347,10 +347,13 @@ class Handler(BaseHTTPRequestHandler):
     def stream(self):
         """Relays the IP Webcam app's MJPEG stream, so it's only reachable with the token."""
         try:
-            upstream = urllib.request.urlopen(STREAM_URL, timeout=10)
-        except (urllib.error.URLError, OSError) as e:
+            upstream = camlib.open_stream(STREAM_URL)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            if getattr(e, "code", 0) == 401:
+                raise ApiError(502, "the camera app refused the login. Set SENSORS_STREAM_URL to "
+                                    "http://user:password@127.0.0.1:8090/video and run: tx sensors restart")
             raise ApiError(502, "no video at %s (%s). Start the IP Webcam app's server on port 8090, "
-                                "or set SENSORS_STREAM_URL" % (STREAM_URL, getattr(e, "reason", e)))
+                                "or set SENSORS_STREAM_URL" % (camlib.split_login(STREAM_URL)[0], getattr(e, "reason", e)))
         with upstream:
             self.send_response(200)
             self.send_header("Content-Type", upstream.headers.get("Content-Type", "multipart/x-mixed-replace"))

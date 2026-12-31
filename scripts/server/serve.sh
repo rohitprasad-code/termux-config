@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Serves a folder over HTTP on the first free port, so it never clashes with
-# something already running.
+# something already running. Hidden files (.env, .git...) are never served.
 #
 # Usage: tx server serve [dir] [port]
 #   dir   defaults to ~/storage/shared/Download if it exists, else the current folder
@@ -30,4 +30,4 @@ echo "  Local:   http://localhost:$PORT"
 TS=$(tailscale_ip); [ -n "$TS" ] && echo "  Tailscale: http://$TS:$PORT"
 echo "  Public:  tx tunnel quick $PORT   (in another session)"
 echo "  Ctrl+C to stop."
-cd "$DIR" && exec python -m http.server "$PORT"
+HOST=0.0.0.0 PORT="$PORT" exec python "$TX_ROOT/scripts/server/static.py" "$DIR"

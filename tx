@@ -145,7 +145,7 @@ case "$cmd:$sub" in
         . "$ROOT/lib/common.sh"
         echo "User config: $TX_USER_CONFIG $( [ -f "$TX_USER_CONFIG" ] && echo '(found)' || echo '(none; using defaults)')"
         echo
-        for v in $_TX_VARS; do printf '  %-18s %s\n' "$v" "${!v}"; done
+        for v in $_TX_VARS; do printf '  %-18s %s\n' "$v" "$(hide_login "${!v}")"; done
         echo
         echo "Override per command, e.g.: SSH_PORT=2222 tx ssh info" ;;
 

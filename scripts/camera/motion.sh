@@ -45,7 +45,7 @@ write_service() {
         printf 'exec python %q\n' "$TX_ROOT/scripts/camera/motion.py"
     } > "$sd/run"
     printf '#!/data/data/com.termux/files/usr/bin/sh\nexec svlogd -tt %q\n' "$LOG_DIR" > "$sd/log/run"
-    chmod +x "$sd/run" "$sd/log/run"
+    chmod 700 "$sd/run"; chmod +x "$sd/log/run"      # run can hold the camera login
 }
 
 cmd="${1:-status}"; [ $# -gt 0 ] && shift
@@ -71,7 +71,8 @@ case "$cmd" in
             ok "Recording on motion: clips of up to ${MOTION_CLIP_MAX}s when more than ${MOTION_THRESHOLD}% changes"
             curl -s -o /dev/null -m 3 -r 0-0 "$SENSORS_STREAM_URL"; rc=$?
             # 28 = still streaming when the time ran out, which is what a video does
-            [ "$rc" = 0 ] || [ "$rc" = 28 ] || warn "No video at $SENSORS_STREAM_URL yet. Start the IP Webcam app's server on port 8090."
+            [ "$rc" = 0 ] || [ "$rc" = 28 ] || warn "No video at $(hide_login "$SENSORS_STREAM_URL") yet. Start the IP Webcam app's server on port 8090."
+            warn_open_camera
         else
             ok "Motion alerts on: camera $MOTION_CAMERA every ${MOTION_INTERVAL}s, alert above ${MOTION_THRESHOLD}% changed"
         fi

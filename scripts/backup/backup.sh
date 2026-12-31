@@ -59,7 +59,8 @@ latest_snapshot() { list_snapshots "$BACKUP_DEST" | tail -n 1; }
 cmd_now() {
     not_on_phone
     acquire_lock backup
-    mkdir -p "$BACKUP_DEST"
+    # Snapshots hold private keys and tokens: keep them to this user
+    [ -d "$BACKUP_DEST" ] || { mkdir -p "$BACKUP_DEST" && chmod 700 "$BACKUP_DEST"; }
     echo "[$(date '+%F %T')] backup starting"
 
     reach_phone
@@ -75,7 +76,7 @@ cmd_now() {
     name=$(date +%Y-%m-%d_%H%M%S)
     snap="$BACKUP_DEST/$name"; partial="$snap.partial"
     prev=$(latest_snapshot)
-    rm -rf "$partial"; mkdir -p "$partial"
+    rm -rf "$partial"; mkdir -p "$partial"; chmod 700 "$partial"
     exclude_args
 
     info "Copying from $BACKUP_HOST${prev:+ (unchanged files linked to $prev)}"

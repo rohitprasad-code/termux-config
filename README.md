@@ -176,7 +176,7 @@ restarts on crash, starts on boot, own logs.
 
 ```bash
 tx app deploy https://github.com/you/my-api        # Node, Python or Go: detected and built
-tx app deploy ~/code/site web --cmd 'python -m http.server $PORT'
+tx app deploy ~/code/site web                 # a folder with index.html; hidden files aren't served
 tx app list
 tx app logs my-api -f
 tx app update my-api                                # git pull, rebuild, restart
@@ -300,7 +300,18 @@ Motion alerts, timelapse and `/photo` share the camera and take turns, so they c
 **Live stream URL** (for browsers, VLC or apps): install the free IP Webcam app, set its port
 to 8090 and start its server. `GET /stream` on the sensors API relays that video, so it's
 only reachable with your token: `http://<phone>:8765/stream?token=<token>`
-(`tx sensors url` prints it). Don't expose IP Webcam's own port; use the relay.
+(`tx sensors url` prints it).
+
+**Set a login in IP Webcam** (in its settings, before starting the server). The app listens on the whole
+Wi-Fi, so without one anyone there can watch on port 8090, no token needed. Then tell `tx`, in
+`~/.config/termux-config/config`, and run `tx sensors restart`:
+
+```bash
+SENSORS_STREAM_URL="http://user:password@127.0.0.1:8090/video"
+```
+
+Write special characters in the password as `%` codes (`@` is `%40`). `tx sensors start` and
+`tx motion start --video` warn you while the video is open.
 
 ### Camera page
 
@@ -316,6 +327,16 @@ needs the IP Webcam app (above); photos, torch and motion work without it. Butto
 not in `SENSORS_ALLOW` are hidden. If you set `SENSORS_ALLOW` yourself, add `motion` to see
 motion photos. After updating, run `tx sensors restart`. Use it over Wi-Fi or Tailscale, not a
 public tunnel: it's plain HTTP.
+
+## Security
+
+- **SSH:** run `tx ssh harden` once key login works. It asks sshd what it will really do, and undoes itself if passwords would still be accepted.
+- **Wi-Fi:** your apps, `tx server serve` and the sensors API are plain HTTP, reachable by everyone on the same Wi-Fi. Only the camera page and API ask for a token. On shared Wi-Fi, use Tailscale.
+- **Public tunnels** are for apps you want public. `tx tunnel quick` refuses the sensors API and camera ports; don't route a permanent tunnel to them either.
+- **Static sites:** deploy the folder without `--cmd`. `python -m http.server` also hands out hidden files such as `.env`.
+- **Motion webhook:** anyone who knows an ntfy topic can read it, photos included. Make it long and random.
+- **Backups** on the Mac hold private keys and tokens. Snapshots are readable only by you; keep them out of shared folders.
+- **Updates:** `tx update` runs whatever is in the GitHub repo, so protect that account with two-factor login.
 
 ## Status page
 

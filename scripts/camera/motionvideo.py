@@ -13,7 +13,6 @@ import re
 import subprocess
 import threading
 import time
-import urllib.request
 
 import camlib
 
@@ -134,7 +133,7 @@ class Recorder:
 def watch(url, recorder, tick):
     """Feeds the stream to the recorder until it ends or fails."""
     try:
-        with urllib.request.urlopen(url, timeout=10) as stream:
+        with camlib.open_stream(url) as stream:
             for jpeg in frames(stream):
                 try:
                     recorder.add(jpeg, time.monotonic())

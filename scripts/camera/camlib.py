@@ -7,6 +7,8 @@ import fcntl
 import os
 import subprocess
 import time
+import urllib.request
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 STATE_DIR = os.environ.get("STATE_DIR") or os.path.join(
     os.environ.get("TMPDIR") or os.environ.get("PREFIX", "") + "/tmp", "termux-config")
@@ -44,6 +46,27 @@ def capture(path, camera=0, timeout=30, lock_wait=60):
     if not os.path.exists(path) or os.path.getsize(path) == 0:
         raise CameraError("camera returned no image (camera permission for Termux:API?)")
     return path
+
+
+def split_login(url):
+    """http://user:pass@host/x -> (http://host/x, user, pass); user is None without a login."""
+    parts = urlsplit(url)
+    if "@" not in parts.netloc:
+        return url, None, None
+    login, _, host = parts.netloc.rpartition("@")
+    user, _, password = login.partition(":")
+    return urlunsplit(parts._replace(netloc=host)), unquote(user), unquote(password)
+
+
+def open_stream(url, timeout=10):
+    """Opens the camera app's video, signing in when the URL has a login."""
+    url, user, password = split_login(url)
+    if user is None:
+        return urllib.request.urlopen(url, timeout=timeout)
+    logins = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+    logins.add_password(None, url, user, password)
+    return urllib.request.build_opener(urllib.request.HTTPBasicAuthHandler(logins),
+                                       urllib.request.HTTPDigestAuthHandler(logins)).open(url, timeout=timeout)
 
 
 def difference(a, b, size=(64, 48)):

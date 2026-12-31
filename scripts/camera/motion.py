@@ -158,7 +158,7 @@ def video_main():
             if ROUNDS and rounds >= ROUNDS:
                 return
             wait = min(60, 5 * 2 ** min(errors - 1, 4))
-            log("video error: %s (%s); is IP Webcam's server on? Trying again in %ds" % (reason, STREAM_URL, wait))
+            log("video error: %s (%s); is IP Webcam's server on? Trying again in %ds" % (reason, camlib.split_login(STREAM_URL)[0], wait))
             time.sleep(wait)
     finally:
         recorder.finish()
